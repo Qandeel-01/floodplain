@@ -8,48 +8,73 @@
  * small CSV (one row per city) plus a one-row global summary, exported to Google Drive.
  *
  * Data (all in the public GEE catalog, nothing to upload):
- *   - Urban centres:  GHS-SMOD 2020, class 30 "urban centre". GHS-UCDB uses the same definition.
+ *   - Urban centres:  GHS-SMOD, class 30 "urban centre". GHS-UCDB uses the same definition.
  *                     To use your own UCDB polygons instead, set CFG.ucdbAsset.
- *   - Built-up:       GHS-BUILT-S R2023A, 1990 and 2020 (m² built per 100 m cell)
+ *   - Built-up:       GHS-BUILT-S R2023A (m² built per 100 m cell)
  *   - Population:     GHS-POP R2023A, 2020
  *   - Flood hazard:   JRC CEMS GloFAS river flood hazard, chosen return period (default RP100)
+ *   - Names:          USDOS LSIB (country, world region), FAO GAUL level 1 (province/state)
+ *
+ * City names are not in any GEE dataset. They are added afterwards by analysis/build.py
+ * (nearest large place in Natural Earth), using the lat/lon written here.
+ *
+ * TWO MODES
+ *   CFG.testMode = true   Week 1. Runs only the cities in CFG.testCities, prints a table in the
+ *                         Console and zooms the map to each. Fast, no export.
+ *   CFG.testMode = false  Week 2+. Global run. Two CSV exports appear in the Tasks tab.
+ *
+ * ROBUSTNESS VARIANTS (plan section 6a): change one setting, set CFG.variant to a short label,
+ * run again. The label goes into the export file names, e.g. floodplain_cities_rp500.csv.
  */
 
 var CFG = {
+  variant: 'main',      // label for this run: 'main', 'rp10', 'rp500', 'depth05', 'w2000', ...
+  testMode: true,       // true = 3 test cities only (Week 1); false = global run
+  testCities: [         // [name, lon, lat]; a point inside each city
+    ['Dhaka', 90.4125, 23.8103],
+    ['Lagos', 3.3792, 6.5244],
+    ['Ho Chi Minh City', 106.6297, 10.8231]
+  ],
+  yearStart: 1990,      // GHSL epochs: 1975 to 2030 in 5-year steps. 2000 for the 2000–2020 check
+  yearEnd: 2020,        // 2025 for the 2020–2025 check. City outlines use this year
   minPop2020: 300000,   // city population in 2020
-  minGrowth: 2,         // built-up 2020 / built-up 1990
+  minGrowth: 2,         // built-up end / built-up start. 1.5 or 0 for the growth-filter checks
   returnPeriod: 100,    // GloFAS return period: 10, 20, 50, 100, 200 or 500
+  minDepth: 0,          // flood if depth > this (m). 0.5 for the depth cut-off check
   ucdbAsset: null,      // e.g. 'projects/your-project/assets/GHS_UCDB'; null = derive from SMOD
   driveFolder: 'floodplain',
   tileScale: 4          // raise to 8 or 16 if the export runs out of memory
 };
 
+// Columns keep the plan's names (built1990_km2, pop2020...). In a time-window variant,
+// "1990" means CFG.yearStart and "2020" means CFG.yearEnd; the summary row records both.
+
 // ---------- Rasters ----------
 var GHSL = 'JRC/GHSL/P2023A/';
-var b1990 = ee.Image(GHSL + 'GHS_BUILT_S/1990').select('built_surface');
-var b2020 = ee.Image(GHSL + 'GHS_BUILT_S/2020').select('built_surface');
+var bStart = ee.Image(GHSL + 'GHS_BUILT_S/' + CFG.yearStart).select('built_surface');
+var bEnd = ee.Image(GHSL + 'GHS_BUILT_S/' + CFG.yearEnd).select('built_surface');
 var pop2020 = ee.Image(GHSL + 'GHS_POP/2020').select('population_count');
-var ghslProj = b2020.projection();  // Mollweide, 100 m
+var ghslProj = bEnd.projection();  // Mollweide, 100 m
 
 var flood = ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/v1')
   .filter(ee.Filter.eq('return_period', CFG.returnPeriod))
   .select('depth')
   .mosaic()
-  .gt(0)
+  .gt(CFG.minDepth)
   .unmask(0)
   .rename('flood');
 
 // Gross new built-up: only cells that gained built surface.
-var newBuilt = b2020.subtract(b1990).max(0);
+var newBuilt = bEnd.subtract(bStart).max(0);
 var cellArea = ee.Image.pixelArea();
 
 // Everything summed per city in one pass. Built-up and area are in m².
 var stack = ee.Image.cat([
-  b1990.rename('built1990'),
-  b2020.rename('built2020'),
+  bStart.rename('built1990'),
+  bEnd.rename('built2020'),
   newBuilt.rename('newBuilt'),
   newBuilt.multiply(flood).rename('newBuiltFlood'),
-  b1990.multiply(flood).rename('built1990Flood'),
+  bStart.multiply(flood).rename('built1990Flood'),
   cellArea.rename('area'),
   cellArea.multiply(flood).rename('areaFlood'),
   pop2020.rename('pop2020')
@@ -58,10 +83,14 @@ var stack = ee.Image.cat([
 // ---------- Urban centre polygons ----------
 var world = ee.Geometry.BBox(-180, -60, 180, 78);
 
-function centresFromSMOD() {
-  var smod = ee.Image(GHSL + 'GHS_SMOD_V2-0/2020').select('smod_code');
+var testPoints = ee.FeatureCollection(CFG.testCities.map(function (c) {
+  return ee.Feature(ee.Geometry.Point([c[1], c[2]]), {name: c[0]});
+}));
+
+function centresFromSMOD(region) {
+  var smod = ee.Image(GHSL + 'GHS_SMOD_V2-0/' + CFG.yearEnd).select('smod_code');
   return smod.eq(30).selfMask().reduceToVectors({
-    geometry: world,
+    geometry: region,
     crs: smod.projection(),
     scale: 1000,
     geometryType: 'polygon',
@@ -71,7 +100,22 @@ function centresFromSMOD() {
   });
 }
 
-var centres = CFG.ucdbAsset ? ee.FeatureCollection(CFG.ucdbAsset) : centresFromSMOD();
+var centres;
+if (CFG.ucdbAsset) {
+  centres = ee.FeatureCollection(CFG.ucdbAsset);
+} else if (CFG.testMode) {
+  // Only vectorise a 150 km box around each test city: seconds instead of a global pass.
+  centres = centresFromSMOD(testPoints.geometry().buffer(150000).bounds());
+} else {
+  centres = centresFromSMOD(world);
+}
+
+if (CFG.testMode) {
+  // Keep the centre that contains each test point, and carry the test name onto it.
+  centres = ee.Join.saveFirst('pt')
+    .apply(centres, testPoints, ee.Filter.intersects({leftField: '.geo', rightField: '.geo'}))
+    .map(function (f) { return f.set('name', ee.Feature(f.get('pt')).get('name')).set('pt', null); });
+}
 
 // ---------- Zonal statistics ----------
 var stats = stack.reduceRegions({
@@ -86,9 +130,11 @@ var KM2 = 1e6;
 function ratio(a, b) {
   return ee.Algorithms.If(ee.Number(b).gt(0), ee.Number(a).divide(b), null);
 }
+function orZero(x) {
+  return ee.Number(ee.Algorithms.If(x, x, 0));
+}
 
 var cities = stats
-  .filter(ee.Filter.gte('pop2020', CFG.minPop2020))
   .filter(ee.Filter.gt('built1990', 0))
   .map(function (f) {
     var b90 = f.getNumber('built1990');
@@ -96,88 +142,133 @@ var cities = stats
     var nb = f.getNumber('newBuilt');
     var nbF = f.getNumber('newBuiltFlood');
     var b90F = f.getNumber('built1990Flood');
-    var shareNew = ratio(nbF, nb);          // share of new growth in the flood zone
-    var share1990 = ratio(b90F, b90);       // share of the 1990 city in the flood zone
+    var area = f.getNumber('area');
+    var areaF = f.getNumber('areaFlood');
+    var shareNew = ratio(nbF, nb);          // s_new: share of new growth in the flood zone
+    var share1990 = ratio(b90F, b90);       // s_old: share of the start-year city in the flood zone
+    var shareLand = ratio(areaF, area);     // s_land: share of city land in the flood zone
     var c = f.geometry().centroid(100);
+    var lon = ee.Number(c.coordinates().get(0));
+    var lat = ee.Number(c.coordinates().get(1));
+    var growth = b20.divide(b90);
+    var pop = f.getNumber('pop2020').round();
     return ee.Feature(c, {
-      pop2020: f.getNumber('pop2020').round(),
+      // Stable id from the centre point, for joining runs and variants.
+      city_id: ee.String('uc_').cat(lat.format('%.3f')).cat('_').cat(lon.format('%.3f')),
+      name: f.get('name'),                 // set in test mode only; build.py fills the rest
+      pop2020: pop,
       built1990_km2: b90.divide(KM2),
       built2020_km2: b20.divide(KM2),
-      growth_ratio: b20.divide(b90),
+      growth_ratio: growth,
       new_built_km2: nb.divide(KM2),
       new_built_in_flood_km2: nbF.divide(KM2),
+      built1990_in_flood_km2: b90F.divide(KM2),
+      land_km2: area.divide(KM2),
+      land_in_flood_km2: areaF.divide(KM2),
       share_new_in_flood: shareNew,
       share_1990_in_flood: share1990,
-      share_land_in_flood: ratio(f.getNumber('areaFlood'), f.getNumber('area')),
-      // > 1 means new building is drawn to flood-prone land more than random placement would give
-      selection_ratio: ee.Algorithms.If(
-        ee.Number(f.getNumber('areaFlood')).gt(0),
-        ee.Number(ee.Algorithms.If(shareNew, shareNew, 0))
-          .divide(f.getNumber('areaFlood').divide(f.getNumber('area'))), null),
-      // > 1 means the city grew into the flood zone faster than its old footprint sat in it
-      exposure_ratio: ee.Algorithms.If(
-        ee.Number(ee.Algorithms.If(share1990, share1990, 0)).gt(0),
-        ee.Number(shareNew).divide(share1990), null),
-      lon: c.coordinates().get(0),
-      lat: c.coordinates().get(1)
+      share_land_in_flood: shareLand,
+      // E > 1: the city grew into the flood zone faster than its old footprint sat in it.
+      exposure_ratio: ee.Algorithms.If(orZero(share1990).gt(0),
+        orZero(shareNew).divide(share1990), null),
+      // S > 1: new building is drawn to flood-prone land more than random placement would give.
+      selection_ratio: ee.Algorithms.If(orZero(shareLand).gt(0),
+        orZero(shareNew).divide(shareLand), null),
+      passes_filter: pop.gte(CFG.minPop2020).and(growth.gte(CFG.minGrowth)),
+      lon: lon,
+      lat: lat
     });
-  })
-  .filter(ee.Filter.gte('growth_ratio', CFG.minGrowth));
-
-// Country and region names for each centre.
-var gaul = ee.FeatureCollection('FAO/GAUL/2015/level1');
-cities = ee.Join.saveFirst('adm')
-  .apply(cities, gaul, ee.Filter.intersects({leftField: '.geo', rightField: '.geo', maxError: 100}))
-  .map(function (f) {
-    var adm = ee.Feature(f.get('adm'));
-    return f.set({country: adm.get('ADM0_NAME'), region: adm.get('ADM1_NAME')});
   });
 
+// The global run keeps only cities that pass the filter. Test mode keeps all, to inspect them.
+if (!CFG.testMode) {
+  cities = cities.filter(ee.Filter.eq('passes_filter', 1));
+}
+
+// Country and world region (LSIB), province or state (GAUL), at the centre point.
+function addAdmin(fc, table, key, props) {
+  return ee.Join.saveFirst(key)
+    .apply(fc, table, ee.Filter.intersects({leftField: '.geo', rightField: '.geo', maxError: 100}))
+    .map(function (f) {
+      var adm = ee.Feature(f.get(key));
+      var out = {};
+      Object.keys(props).forEach(function (k) { out[k] = adm.get(props[k]); });
+      return f.set(out).set(key, null);
+    });
+}
+cities = addAdmin(cities, ee.FeatureCollection('USDOS/LSIB_SIMPLE/2017'), 'lsib',
+  {country: 'country_na', world_region: 'wld_rgn'});
+cities = addAdmin(cities, ee.FeatureCollection('FAO/GAUL/2015/level1'), 'gaul',
+  {region: 'ADM1_NAME'});
+
 // ---------- Global summary (one row) ----------
-var totNew = cities.aggregate_sum('new_built_km2');
-var totNewF = cities.aggregate_sum('new_built_in_flood_km2');
-var tot90 = cities.aggregate_sum('built1990_km2');
-var tot90F = cities.map(function (f) {
-  return f.set('b90f', f.getNumber('built1990_km2').multiply(ee.Number(ee.Algorithms.If(
-    f.get('share_1990_in_flood'), f.get('share_1990_in_flood'), 0))));
-}).aggregate_sum('b90f');
+// Global E from summed areas, not averaged city ratios, so big cities count in proportion.
+var totNew = ee.Number(cities.aggregate_sum('new_built_km2'));
+var totNewF = ee.Number(cities.aggregate_sum('new_built_in_flood_km2'));
+var tot90 = ee.Number(cities.aggregate_sum('built1990_km2'));
+var tot90F = ee.Number(cities.aggregate_sum('built1990_in_flood_km2'));
+var totLand = ee.Number(cities.aggregate_sum('land_km2'));
+var totLandF = ee.Number(cities.aggregate_sum('land_in_flood_km2'));
 
 var summary = ee.FeatureCollection([ee.Feature(null, {
+  variant: CFG.variant,
+  year_start: CFG.yearStart,
+  year_end: CFG.yearEnd,
   return_period: CFG.returnPeriod,
+  min_depth_m: CFG.minDepth,
+  min_growth: CFG.minGrowth,
   n_cities: cities.size(),
   new_built_km2: totNew,
   new_built_in_flood_km2: totNewF,
-  share_new_in_flood: ee.Number(totNewF).divide(totNew),
-  share_1990_in_flood: ee.Number(tot90F).divide(tot90),
-  exposure_ratio: ee.Number(totNewF).divide(totNew).divide(ee.Number(tot90F).divide(tot90)),
+  share_new_in_flood: totNewF.divide(totNew),
+  share_1990_in_flood: tot90F.divide(tot90),
+  share_land_in_flood: totLandF.divide(totLand),
+  exposure_ratio: totNewF.divide(totNew).divide(tot90F.divide(tot90)),
+  selection_ratio: totNewF.divide(totNew).divide(totLandF.divide(totLand)),
   cities_exposure_gt_1: cities.filter(ee.Filter.gt('exposure_ratio', 1)).size()
 })]);
 
 // ---------- Outputs ----------
-var COLS = ['country', 'region', 'lat', 'lon', 'pop2020', 'built1990_km2', 'built2020_km2',
-  'growth_ratio', 'new_built_km2', 'new_built_in_flood_km2', 'share_new_in_flood',
-  'share_1990_in_flood', 'share_land_in_flood', 'exposure_ratio', 'selection_ratio'];
-
-Export.table.toDrive({
-  collection: cities.sort('new_built_in_flood_km2', false),
-  description: 'floodplain_cities_RP' + CFG.returnPeriod,
-  folder: CFG.driveFolder,
-  fileFormat: 'CSV',
-  selectors: COLS
-});
-
-Export.table.toDrive({
-  collection: summary,
-  description: 'floodplain_summary_RP' + CFG.returnPeriod,
-  folder: CFG.driveFolder,
-  fileFormat: 'CSV'
-});
+var COLS = ['city_id', 'name', 'country', 'world_region', 'region', 'lat', 'lon', 'pop2020',
+  'built1990_km2', 'built2020_km2', 'growth_ratio', 'new_built_km2', 'new_built_in_flood_km2',
+  'built1990_in_flood_km2', 'land_km2', 'land_in_flood_km2',
+  'share_new_in_flood', 'share_1990_in_flood', 'share_land_in_flood',
+  'exposure_ratio', 'selection_ratio', 'passes_filter'];
 
 // Map layers for a visual check (rendered on demand as tiles, nothing stored).
 Map.setOptions('SATELLITE');
-Map.setCenter(90.4, 23.8, 9);  // Dhaka, a good test case
 Map.addLayer(flood.selfMask(), {palette: ['1f78b4']}, 'Flood zone RP' + CFG.returnPeriod, true, 0.5);
-Map.addLayer(newBuilt.selfMask(), {min: 0, max: 5000, palette: ['fee08b', 'd73027']}, 'New built-up 1990→2020');
-Map.addLayer(newBuilt.multiply(flood).selfMask(), {min: 0, max: 5000, palette: ['ff00ff']}, 'New built-up inside flood zone');
+Map.addLayer(newBuilt.selfMask(), {min: 0, max: 5000, palette: ['fee08b', 'd73027']},
+  'New built-up ' + CFG.yearStart + '→' + CFG.yearEnd);
+Map.addLayer(newBuilt.multiply(flood).selfMask(), {min: 0, max: 5000, palette: ['ff00ff']},
+  'New built-up inside flood zone');
 
-print('Two exports are ready in the Tasks tab. Click Run on each.');
+if (CFG.testMode) {
+  Map.addLayer(ee.Image().paint(centres, 0, 2), {palette: ['ffffff']}, 'City outlines');
+  Map.centerObject(testPoints.first(), 9);
+  print('TEST MODE: ' + CFG.testCities.length + ' cities. passes_filter = 1 means the city ' +
+    'would be in the global table. Set CFG.testMode = false for the global run.');
+  print(ui.Chart.feature.byFeature(cities.select(COLS), 'name').setChartType('Table'));
+  print('Test summary (these cities only)', summary);
+  // Buttons to jump between test cities.
+  CFG.testCities.forEach(function (c) {
+    print(ui.Button(c[0], function () { Map.setCenter(c[1], c[2], 10); }));
+  });
+} else {
+  Map.setCenter(90.4, 23.8, 9);  // Dhaka, a good test case
+  var tag = '_' + CFG.variant;
+  Export.table.toDrive({
+    collection: cities.sort('new_built_in_flood_km2', false),
+    description: 'floodplain_cities' + tag,
+    folder: CFG.driveFolder,
+    fileFormat: 'CSV',
+    selectors: COLS
+  });
+  Export.table.toDrive({
+    collection: summary,
+    description: 'floodplain_summary' + tag,
+    folder: CFG.driveFolder,
+    fileFormat: 'CSV'
+  });
+  print('Two exports are ready in the Tasks tab. Click Run on each.');
+}

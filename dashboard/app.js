@@ -1,0 +1,415 @@
+/* Building into the Floodplain: dashboard. Data comes from data/data.js (analysis/build.py). */
+(function () {
+  'use strict';
+
+  // Set this to the published Earth Engine App URL (deliverable 3) to link each city to it.
+  var EE_APP_URL = '';
+
+  var D = window.FLOOD_DATA;
+  if (!D) {
+    document.body.insertAdjacentHTML('afterbegin',
+      '<p class="banner">No data found. Run <code>python analysis/build.py</code> (or <code>--sample</code>) first.</p>');
+    return;
+  }
+
+  var css = getComputedStyle(document.body);
+  var v = function (n) { return css.getPropertyValue(n).trim(); };
+  var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+  var cities = D.cities;
+  var byId = {};
+  cities.forEach(function (c) { byId[c.city_id] = c; });
+  var state = { region: '', selected: null, sortKey: 'rank', sortDir: 1, shown: 25 };
+
+  // ---------------------------------------------------------------- formatting
+  var f0 = d3.format(',.0f'), f1 = d3.format(',.1f'), f2 = d3.format('.2f'), pct = d3.format('.0%');
+  var fmtE = function (x) { return x == null ? 'n/a' : f2(x) + '×'; };
+  var fmtPop = function (x) { return x >= 1e6 ? f1(x / 1e6) + ' M' : f0(x / 1e3) + ' k'; };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (ch) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]; }); };
+
+  // ---------------------------------------------------------------- colour by E (binned, diverging)
+  var BINS = [
+    { max: 0.5, c: '--neg-3', label: '< 0.5' },
+    { max: 0.8, c: '--neg-2', label: '0.5–0.8' },
+    { max: 0.95, c: '--neg-1', label: '0.8–0.95' },
+    { max: 1.05, c: '--mid', label: '≈ 1' },
+    { max: 1.25, c: '--pos-1', label: '1.05–1.25' },
+    { max: 2, c: '--pos-2', label: '1.25–2' },
+    { max: Infinity, c: '--pos-3', label: '≥ 2' }
+  ];
+  function colorE(e) {
+    if (e == null) return v('--none');
+    for (var i = 0; i < BINS.length; i++) if (e < BINS[i].max) return v(BINS[i].c);
+    return v('--pos-3');
+  }
+
+  function visible() {
+    return cities.filter(function (c) { return !state.region || c.world_region === state.region; });
+  }
+
+  // ---------------------------------------------------------------- header, tiles, checks
+  if (D.meta.sample) document.getElementById('sample-banner').hidden = false;
+  var S = D.summary;
+  document.getElementById('headline').innerHTML =
+    '<em>' + f0(S.cities_exposure_gt_1) + ' of ' + f0(S.cities_with_e) + '</em> fast-growing cities built into the ' +
+    '100-year flood zone faster than their old footprint, adding <em>' + f0(S.new_built_in_flood_km2) +
+    ' km²</em> of exposed buildings since 1990.';
+
+  var tiles = [
+    { v: f0(S.n_cities), l: 'cities analysed', n: '300k+ people, built-up at least doubled' },
+    { v: f0(S.new_built_in_flood_km2) + ' km²', l: 'new built-up inside the flood zone',
+      n: pct(S.share_new_in_flood) + ' of all new built-up' },
+    { v: fmtE(S.exposure_ratio), l: 'global exposure ratio E',
+      n: '95% interval ' + f2(S.e_ci_low) + '–' + f2(S.e_ci_high) },
+    { v: fmtE(S.selection_ratio), l: 'global selection ratio S',
+      n: S.selection_ratio > 1 ? 'growth drawn toward flood-prone land' : 'growth not drawn to flood-prone land' },
+    { v: pct(S.cities_exposure_gt_1 / S.cities_with_e), l: 'of cities have E > 1',
+      n: S.robust ? 'holds in every robustness check' : 'does NOT hold in every check' }
+  ];
+  document.getElementById('tiles').innerHTML = tiles.map(function (t) {
+    return '<div class="tile"><div class="v">' + t.v + '</div><div class="l">' + t.l +
+      '</div><div class="n">' + t.n + '</div></div>';
+  }).join('');
+
+  document.getElementById('checks').innerHTML = D.checks.map(function (c) {
+    return '<li><span class="' + (c.pass ? 'ok">✓ Pass' : 'bad">✗ Fail') + '</span> · ' + esc(c.check) +
+      ' <span class="sub">(' + esc(c.detail) + ')</span></li>';
+  }).join('');
+  document.getElementById('generated').textContent = 'Generated ' + D.meta.generated +
+    (D.meta.sample ? ' from made-up sample numbers.' : '.');
+
+  // ---------------------------------------------------------------- filters
+  var regionSel = document.getElementById('region-filter');
+  D.regions.map(function (r) { return r.region; }).sort().forEach(function (r) {
+    regionSel.insertAdjacentHTML('beforeend', '<option>' + esc(r) + '</option>');
+  });
+  regionSel.addEventListener('change', function () {
+    state.region = regionSel.value; state.shown = 25; renderAll(true);
+  });
+
+  var label = function (c) { return c.name + ', ' + (c.country || ''); };
+  var dl = document.getElementById('city-list');
+  dl.innerHTML = cities.map(function (c) { return '<option value="' + esc(label(c)) + '">'; }).join('');
+  document.getElementById('search').addEventListener('change', function (e) {
+    var q = e.target.value.trim().toLowerCase();
+    if (!q) return;
+    var hit = cities.find(function (c) { return label(c).toLowerCase() === q; }) ||
+      cities.find(function (c) { return c.name.toLowerCase().indexOf(q) === 0; }) ||
+      cities.find(function (c) { return label(c).toLowerCase().indexOf(q) >= 0; });
+    if (hit) { if (state.region && hit.world_region !== state.region) { state.region = ''; regionSel.value = ''; renderAll(false); } select(hit.city_id, true); }
+  });
+
+  // ---------------------------------------------------------------- tooltip
+  var tip = document.getElementById('tip');
+  function showTip(evt, c) {
+    tip.innerHTML = '<b>' + esc(c.name) + '</b>' + esc(c.country || '') +
+      '<br>New built-up in flood zone: ' + f1(c.new_built_in_flood_km2) + ' km²' +
+      '<br>Share in flood zone: old ' + pct(c.share_1990_in_flood) + ', new ' + pct(c.share_new_in_flood) +
+      '<br>E ' + fmtE(c.exposure_ratio) + ' · S ' + fmtE(c.selection_ratio);
+    tip.hidden = false;
+    var x = evt.clientX + 14, y = evt.clientY + 14;
+    if (x + 270 > window.innerWidth) x = evt.clientX - 270;
+    if (y + 120 > window.innerHeight) y = evt.clientY - 120;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  function hideTip() { tip.hidden = true; }
+
+  // ---------------------------------------------------------------- map
+  var map = L.map('map', { worldCopyJump: true, minZoom: 2, zoomSnap: 0.5 }).setView([20, 20], 2);
+  // Esri grey canvas: free, no key. Labels sit on a separate reference layer above the dots' pane.
+  var canvas = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_' + (dark ? 'Dark' : 'Light') + '_Gray_';
+  L.tileLayer(canvas + 'Base/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Basemap &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors', maxZoom: 16
+  }).addTo(map);
+  map.createPane('labels'); map.getPane('labels').style.zIndex = 650; map.getPane('labels').style.pointerEvents = 'none';
+  L.tileLayer(canvas + 'Reference/MapServer/tile/{z}/{y}/{x}', { pane: 'labels', maxZoom: 16 }).addTo(map);
+  var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Imagery &copy; Esri', maxZoom: 18
+  });
+  L.control.layers(null, { 'Satellite imagery': sat }, { position: 'topright' }).addTo(map);
+
+  var maxFlood = d3.max(cities, function (c) { return c.new_built_in_flood_km2; }) || 1;
+  var rScale = d3.scaleSqrt().domain([0, maxFlood]).range([3, 24]);
+  var layer = L.layerGroup().addTo(map);
+  var markers = {};
+
+  function drawMap(fit) {
+    layer.clearLayers(); markers = {};
+    var vis = visible().slice().sort(function (a, b) { return b.new_built_in_flood_km2 - a.new_built_in_flood_km2; });
+    vis.forEach(function (c) {
+      var m = L.circleMarker([c.lat, c.lon], {
+        radius: rScale(c.new_built_in_flood_km2), color: v('--surface-1'), weight: 1,
+        fillColor: colorE(c.exposure_ratio), fillOpacity: c.exposure_ratio == null ? 0.35 : 0.85
+      });
+      m.on('mouseover', function (e) { showTip(e.originalEvent, c); });
+      m.on('mousemove', function (e) { showTip(e.originalEvent, c); });
+      m.on('mouseout', hideTip);
+      m.on('click', function () { select(c.city_id, false); });
+      m.addTo(layer); markers[c.city_id] = m;
+    });
+    if (fit && vis.length) {
+      if (state.region) map.fitBounds(L.latLngBounds(vis.map(function (c) { return [c.lat, c.lon]; })).pad(0.15));
+      else map.setView([20, 20], 2);
+    }
+    highlightMarker();
+  }
+  function highlightMarker() {
+    Object.keys(markers).forEach(function (id) {
+      var on = id === state.selected;
+      markers[id].setStyle({ color: on ? v('--text-primary') : v('--surface-1'), weight: on ? 3 : 1 });
+      if (on) markers[id].bringToFront();
+    });
+  }
+
+  // Legend
+  var legendSizes = [maxFlood / 10, maxFlood / 3, maxFlood].map(function (x) { return Math.max(1, Math.round(x / 10) * 10); });
+  document.getElementById('map-legend').innerHTML =
+    '<div class="ramp"><span>Exposure ratio E:</span>' + BINS.map(function (b) {
+      return '<span title="E ' + b.label + '"><span class="sw" style="background:' + v(b.c) + '"></span> ' + b.label + '</span>';
+    }).join('') + '<span><span class="sw" style="background:' + v('--none') + ';opacity:.5"></span> no 1990 flood-zone city</span></div>' +
+    '<div class="ramp"><span>New km² in flood zone:</span>' + legendSizes.map(function (s) {
+      var d = 2 * rScale(s); return '<span><span class="dot" style="width:' + d + 'px;height:' + d + 'px"></span>' + f0(s) + '</span>';
+    }).join('') + '</div>' +
+    '<div class="ramp">Blue: growing away from the flood zone · Red: growing into it</div>';
+
+  // ---------------------------------------------------------------- detail panel
+  function verdict(c) {
+    var e = c.exposure_ratio, s = c.selection_ratio, out = [];
+    if (e == null) out.push('In 1990 none of this city\'s buildings sat in the mapped flood zone, so E is not defined.');
+    else if (e > 1.05) out.push('New growth is <b>' + f1(e) + '×</b> as flood-exposed as the 1990 city: it is building <b>into</b> the flood zone.');
+    else if (e < 0.95) out.push('New growth is less flood-exposed than the 1990 city (E ' + f2(e) + '): it is building <b>away</b> from the flood zone.');
+    else out.push('New growth is about as flood-exposed as the 1990 city.');
+    if (s != null) out.push(s > 1.05 ? 'New buildings land in the flood zone <b>' + f1(s) + '×</b> as often as random placement within the city would give.'
+      : s < 0.95 ? 'New buildings avoid flood-prone land compared with random placement (S ' + f2(s) + ').'
+      : 'New buildings land in the flood zone about as often as chance would give.');
+    return out.join(' ');
+  }
+  function bar(lbl, x, cls) {
+    return '<div class="sharebar"><span>' + lbl + '</span><span class="track"><span class="fill ' + cls +
+      '" style="width:' + Math.min(100, (x || 0) * 100) + '%;display:block"></span></span><span>' + pct(x || 0) + '</span></div>';
+  }
+  function drawDetail() {
+    var el = document.getElementById('detail');
+    var c = byId[state.selected];
+    if (!c) {
+      var top = visible().slice(0, 5);
+      el.innerHTML = '<p class="empty">Click a city on the map, the chart or the table.</p>' +
+        '<p><b>Most new building in the flood zone' + (state.region ? ' · ' + esc(state.region) : '') + '</b></p>' +
+        top.map(function (t) {
+          return '<div class="row" style="cursor:pointer" data-id="' + esc(t.city_id) + '"><span>' + esc(t.name) +
+            '</span><span>' + f0(t.new_built_in_flood_km2) + ' km²</span></div>';
+        }).join('');
+      el.querySelectorAll('[data-id]').forEach(function (r) {
+        r.addEventListener('click', function () { select(r.getAttribute('data-id'), true); });
+      });
+      return;
+    }
+    var links = ['<a href="https://www.google.com/maps/@' + c.lat + ',' + c.lon + ',12z/data=!3m1!1e3" target="_blank" rel="noopener">Satellite view ↗</a>'];
+    if (EE_APP_URL) links.unshift('<a href="' + EE_APP_URL + '#lat=' + c.lat + ';lon=' + c.lon + ';zoom=11" target="_blank" rel="noopener">Flood layers in Earth Engine ↗</a>');
+    el.innerHTML =
+      '<h3>' + esc(c.name) + '</h3>' +
+      '<div class="where">' + esc([c.region, c.country].filter(Boolean).join(', ')) + ' · rank ' + c.rank + ' of ' + cities.length + '</div>' +
+      '<div class="big">' + f1(c.new_built_in_flood_km2) + ' km²</div>' +
+      '<div class="sub" style="margin:0">new built-up inside the 100-year flood zone since 1990</div>' +
+      '<div class="verdict">' + verdict(c) + '</div>' +
+      '<div class="sharebars"><b style="font-size:12.5px">Share in the flood zone</b>' +
+        bar('1990 city', c.share_1990_in_flood, '') + bar('New growth', c.share_new_in_flood, 'new') +
+        bar('All city land', c.share_land_in_flood, 'land') + '</div>' +
+      '<div class="row"><span>Population 2020</span><span>' + fmtPop(c.pop2020) + '</span></div>' +
+      '<div class="row"><span>Built-up 1990 → 2020</span><span>' + f0(c.built1990_km2) + ' → ' + f0(c.built2020_km2) + ' km²</span></div>' +
+      '<div class="row"><span>Growth</span><span>' + f1(c.growth_ratio) + '×</span></div>' +
+      '<div class="row"><span>Exposure ratio E</span><span>' + fmtE(c.exposure_ratio) + '</span></div>' +
+      '<div class="row"><span>Selection ratio S</span><span>' + fmtE(c.selection_ratio) + '</span></div>' +
+      '<div class="links">' + links.join(' · ') + ' · <a href="#" id="clear-sel">Clear</a></div>';
+    document.getElementById('clear-sel').addEventListener('click', function (e) { e.preventDefault(); select(null); });
+  }
+
+  // ---------------------------------------------------------------- scatter: s_old vs s_new
+  var scatter = (function () {
+    var W = 560, H = 440, m = { t: 12, r: 16, b: 44, l: 48 };
+    var svg = d3.select('#scatter').append('svg').attr('viewBox', [0, 0, W, H]);
+    var maxS = d3.quantile(cities.map(function (c) { return Math.max(c.share_1990_in_flood || 0, c.share_new_in_flood || 0); }).sort(d3.ascending), 0.99);
+    var top = Math.min(1, Math.ceil((maxS || 0.4) * 10) / 10);
+    var x = d3.scaleLinear().domain([0, top]).range([m.l, W - m.r]);
+    var y = d3.scaleLinear().domain([0, top]).range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'grid').attr('transform', 'translate(0,' + (H - m.b) + ')')
+      .call(d3.axisBottom(x).ticks(5).tickSize(-(H - m.b - m.t)).tickFormat('')).select('.domain').remove();
+    svg.append('g').attr('class', 'grid').attr('transform', 'translate(' + m.l + ',0)')
+      .call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat('')).select('.domain').remove();
+    svg.append('path').attr('d', 'M' + x(0) + ',' + y(0) + 'L' + x(0) + ',' + y(top) + 'L' + x(top) + ',' + y(top) + 'Z')
+      .attr('fill', v('--pos-2')).attr('opacity', 0.06);
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(0,' + (H - m.b) + ')').call(d3.axisBottom(x).ticks(5).tickFormat(pct));
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(' + m.l + ',0)').call(d3.axisLeft(y).ticks(5).tickFormat(pct));
+    svg.append('line').attr('x1', x(0)).attr('y1', y(0)).attr('x2', x(top)).attr('y2', y(top))
+      .attr('stroke', v('--text-secondary')).attr('stroke-width', 1.5);
+    svg.append('text').attr('x', x(top) - 6).attr('y', y(top) + 16).attr('text-anchor', 'end').text('E = 1');
+
+    svg.append('text').attr('x', (m.l + W - m.r) / 2).attr('y', H - 8).attr('text-anchor', 'middle').text('1990 city in flood zone (s_old)');
+    svg.append('text').attr('transform', 'rotate(-90)').attr('x', -(m.t + H - m.b) / 2).attr('y', 13).attr('text-anchor', 'middle').text('New growth in flood zone (s_new)');
+    var dots = svg.append('g');
+    var ring = svg.append('circle').attr('r', 9).attr('fill', 'none').attr('stroke', v('--text-primary')).attr('stroke-width', 2).style('display', 'none');
+    var pts = [];
+    var labels = svg.append('g');
+    labels.append('text').attr('class', 'lbl halo').attr('x', x(top * 0.03)).attr('y', y(top * 0.96)).text('E > 1: growing into the flood zone');
+    labels.append('text').attr('class', 'lbl halo').attr('x', x(top * 0.97)).attr('y', y(top * 0.04)).attr('text-anchor', 'end').text('E < 1: growing away from it');
+    function draw() {
+      pts = visible().filter(function (c) { return c.share_1990_in_flood != null && c.share_new_in_flood != null; });
+      var sel = dots.selectAll('circle').data(pts, function (d) { return d.city_id; });
+      sel.exit().remove();
+      sel.enter().append('circle').attr('r', 4).attr('stroke', v('--surface-1')).attr('stroke-width', 1)
+        .merge(sel)
+        .attr('cx', function (d) { return x(Math.min(top, d.share_1990_in_flood)); })
+        .attr('cy', function (d) { return y(Math.min(top, d.share_new_in_flood)); })
+        .attr('fill', function (d) { return colorE(d.exposure_ratio); }).attr('fill-opacity', 0.85);
+      labels.raise();
+      mark();
+    }
+    function mark() {
+      var c = byId[state.selected];
+      if (c && c.share_1990_in_flood != null && pts.indexOf(c) >= 0) {
+        ring.style('display', null).attr('cx', x(Math.min(top, c.share_1990_in_flood))).attr('cy', y(Math.min(top, c.share_new_in_flood))).raise();
+      } else ring.style('display', 'none');
+    }
+    // Nearest-point hit target, bigger than the 8px dots.
+    function nearest(evt) {
+      var p = d3.pointer(evt, svg.node()), best = null, bd = 18 * 18;
+      pts.forEach(function (d) {
+        var dx = x(Math.min(top, d.share_1990_in_flood)) - p[0], dy = y(Math.min(top, d.share_new_in_flood)) - p[1];
+        var dd = dx * dx + dy * dy; if (dd < bd) { bd = dd; best = d; }
+      });
+      return best;
+    }
+    svg.on('mousemove', function (evt) { var d = nearest(evt); if (d) showTip(evt, d); else hideTip(); })
+      .on('mouseleave', hideTip)
+      .on('click', function (evt) { var d = nearest(evt); if (d) select(d.city_id, true); });
+    return { draw: draw, mark: mark };
+  })();
+
+  // ---------------------------------------------------------------- regions
+  (function () {
+    var rows = D.regions, W = 560, rowH = 34, m = { t: 4, r: 120, l: 130 };
+    var H = m.t + rows.length * rowH;
+    var svg = d3.select('#regions').append('svg').attr('viewBox', [0, 0, W, H]);
+    var x = d3.scaleLinear().domain([0, d3.max(rows, function (r) { return r.new_built_in_flood_km2; })]).range([m.l, W - m.r]);
+    var g = svg.selectAll('g').data(rows).enter().append('g')
+      .attr('transform', function (d, i) { return 'translate(0,' + (m.t + i * rowH) + ')'; })
+      .style('cursor', 'pointer')
+      .on('click', function (evt, d) { state.region = state.region === d.region ? '' : d.region; regionSel.value = state.region; state.shown = 25; renderAll(true); });
+    g.append('rect').attr('x', 0).attr('y', 0).attr('width', W).attr('height', rowH).attr('fill', 'transparent');
+    g.append('text').attr('class', 'lbl').attr('x', m.l - 10).attr('y', rowH / 2 + 4).attr('text-anchor', 'end').text(function (d) { return d.region; });
+    g.append('rect').attr('class', 'rbar').attr('x', m.l).attr('y', rowH / 2 - 7).attr('height', 14).attr('rx', 4)
+      .attr('width', function (d) { return Math.max(2, x(d.new_built_in_flood_km2) - m.l); }).attr('fill', v('--accent'));
+    g.append('text').attr('class', 'val').attr('y', rowH / 2 + 4)
+      .attr('x', function (d) { return x(d.new_built_in_flood_km2) + 8; })
+      .text(function (d) { return f0(d.new_built_in_flood_km2) + ' km² · E ' + fmtE(d.exposure_ratio); });
+    g.on('mousemove', function (evt, d) {
+      tip.innerHTML = '<b>' + esc(d.region) + '</b>' + d.n_cities + ' cities · ' + d.cities_exposure_gt_1 + ' with E > 1<br>' +
+        f0(d.new_built_in_flood_km2) + ' km² new built-up in flood zone<br>Regional E ' + fmtE(d.exposure_ratio) + '<br><i>Click to filter</i>';
+      tip.hidden = false; tip.style.left = (evt.clientX + 14) + 'px'; tip.style.top = (evt.clientY + 14) + 'px';
+    }).on('mouseleave', hideTip);
+    window.__regionBars = function () {
+      svg.selectAll('.rbar').attr('opacity', function (d) { return !state.region || d.region === state.region ? 1 : 0.3; });
+    };
+  })();
+
+  // ---------------------------------------------------------------- robustness (forest plot)
+  (function () {
+    var rows = D.robustness, W = 1100, rowH = 32, m = { t: 8, r: 60, b: 34, l: 330 };
+    var H = m.t + rows.length * rowH + m.b;
+    var svg = d3.select('#robustness').append('svg').attr('viewBox', [0, 0, W, H]);
+    var lo = d3.min(rows, function (r) { return r.ci_low || r.exposure_ratio; });
+    var hi = d3.max(rows, function (r) { return r.ci_high || r.exposure_ratio; });
+    var x = d3.scaleLinear().domain([Math.min(0.8, lo - 0.1), Math.max(1.2, hi + 0.1)]).nice().range([m.l, W - m.r]);
+    var yb = m.t + rows.length * rowH;
+    svg.append('g').attr('class', 'grid').attr('transform', 'translate(0,' + yb + ')')
+      .call(d3.axisBottom(x).ticks(8).tickSize(-(yb - m.t)).tickFormat('')).select('.domain').remove();
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(0,' + yb + ')').call(d3.axisBottom(x).ticks(8).tickFormat(function (t) { return t + '×'; }));
+    svg.append('line').attr('x1', x(1)).attr('x2', x(1)).attr('y1', m.t).attr('y2', yb).attr('stroke', v('--text-primary')).attr('stroke-width', 1.5);
+    svg.append('text').attr('x', x(1) + 6).attr('y', yb + 28).text('E = 1');
+    var g = svg.selectAll('g.r').data(rows).enter().append('g').attr('class', 'r')
+      .attr('transform', function (d, i) { return 'translate(0,' + (m.t + i * rowH + rowH / 2) + ')'; });
+    g.append('text').attr('class', 'lbl').attr('x', m.l - 14).attr('y', 4).attr('text-anchor', 'end')
+      .style('font-weight', function (d) { return d.variant === 'main' ? 700 : 400; }).text(function (d) { return d.label; });
+    g.filter(function (d) { return d.ci_low != null; }).append('line')
+      .attr('x1', function (d) { return x(d.ci_low); }).attr('x2', function (d) { return x(d.ci_high); })
+      .attr('stroke', function (d) { return colorE(d.exposure_ratio); }).attr('stroke-width', 2).attr('stroke-linecap', 'round');
+    g.append('circle').attr('cx', function (d) { return x(d.exposure_ratio); }).attr('r', function (d) { return d.variant === 'main' ? 7 : 5; })
+      .attr('fill', function (d) { return colorE(d.exposure_ratio); }).attr('stroke', v('--surface-1')).attr('stroke-width', 2);
+    g.append('text').attr('class', 'val').attr('x', function (d) { return x(d.ci_high || d.exposure_ratio) + 10; }).attr('y', 4)
+      .text(function (d) { return fmtE(d.exposure_ratio); });
+  })();
+
+  // ---------------------------------------------------------------- table
+  var COLS = [
+    { k: 'rank', h: '#', f: f0 },
+    { k: 'name', h: 'City', f: esc },
+    { k: 'country', h: 'Country', f: esc },
+    { k: 'pop2020', h: 'Population', f: fmtPop },
+    { k: 'growth_ratio', h: 'Growth', f: function (x) { return f1(x) + '×'; } },
+    { k: 'new_built_km2', h: 'New built-up km²', f: f0 },
+    { k: 'new_built_in_flood_km2', h: 'In flood zone km²', f: f1 },
+    { k: 'share_1990_in_flood', h: 's_old', f: pct },
+    { k: 'share_new_in_flood', h: 's_new', f: pct },
+    { k: 'exposure_ratio', h: 'E', f: function (x) { return x == null ? '<span class="sub">n/a</span>' :
+      '<span class="chip" style="background:' + colorE(x) + ';color:' + (x > 0.95 && x < 1.25 ? v('--text-primary') : '#fff') + '">' + f2(x) + '</span>'; } },
+    { k: 'selection_ratio', h: 'S', f: function (x) { return x == null ? 'n/a' : f2(x); } }
+  ];
+  var table = d3.select('#table');
+  var thead = table.append('thead').append('tr');
+  var tbody = table.append('tbody');
+  thead.selectAll('th').data(COLS).enter().append('th').text(function (c) { return c.h; })
+    .on('click', function (evt, c) {
+      if (state.sortKey === c.k) state.sortDir *= -1;
+      else { state.sortKey = c.k; state.sortDir = (c.k === 'rank' || c.k === 'name' || c.k === 'country') ? 1 : -1; }
+      drawTable();
+    });
+  function sorted() {
+    var k = state.sortKey, dir = state.sortDir;
+    return visible().slice().sort(function (a, b) {
+      var x = a[k], y = b[k];
+      if (x == null) return 1; if (y == null) return -1;
+      return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir;
+    });
+  }
+  function drawTable() {
+    thead.selectAll('th').attr('aria-sort', function (c) { return c.k === state.sortKey ? (state.sortDir > 0 ? 'ascending' : 'descending') : null; })
+      .text(function (c) { return c.h + (c.k === state.sortKey ? (state.sortDir > 0 ? ' ▲' : ' ▼') : ''); });
+    var rows = sorted();
+    var shown = rows.slice(0, state.shown);
+    var tr = tbody.selectAll('tr').data(shown, function (d) { return d.city_id; });
+    tr.exit().remove();
+    var all = tr.enter().append('tr').on('click', function (evt, d) { select(d.city_id, true); }).merge(tr);
+    all.order().classed('sel', function (d) { return d.city_id === state.selected; })
+      .html(function (d) { return COLS.map(function (c) { return '<td>' + c.f(d[c.k]) + '</td>'; }).join(''); });
+    var more = document.getElementById('more');
+    more.hidden = rows.length <= state.shown;
+    more.textContent = 'Show more (' + (rows.length - state.shown) + ' left)';
+  }
+  document.getElementById('more').addEventListener('click', function () { state.shown += 50; drawTable(); });
+
+  document.getElementById('download').addEventListener('click', function () {
+    var keys = ['rank', 'city_id', 'name', 'country', 'world_region', 'region', 'lat', 'lon', 'pop2020', 'built1990_km2',
+      'built2020_km2', 'growth_ratio', 'new_built_km2', 'new_built_in_flood_km2', 'share_new_in_flood',
+      'share_1990_in_flood', 'share_land_in_flood', 'exposure_ratio', 'selection_ratio'];
+    var q = function (s) { s = s == null ? '' : String(s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    var csv = keys.join(',') + '\n' + sorted().map(function (c) { return keys.map(function (k) { return q(c[k]); }).join(','); }).join('\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = 'floodplain_cities' + (D.meta.sample ? '_SAMPLE' : '') + (state.region ? '_' + state.region.replace(/\W+/g, '_') : '') + '.csv';
+    a.click();
+  });
+
+  // ---------------------------------------------------------------- selection and render
+  function select(id, fly) {
+    state.selected = id;
+    var c = byId[id];
+    if (c && fly) map.flyTo([c.lat, c.lon], Math.max(map.getZoom(), 6), { duration: 0.8 });
+    if (c && state.sortKey === 'rank' && c.rank > state.shown && visible().indexOf(c) >= 0) state.shown = Math.ceil(c.rank / 25) * 25;
+    highlightMarker(); scatter.mark(); drawDetail(); drawTable();
+  }
+  function renderAll(fit) {
+    drawMap(fit); scatter.draw(); drawDetail(); drawTable(); window.__regionBars();
+  }
+  renderAll(false);
+})();

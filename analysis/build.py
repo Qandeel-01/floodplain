@@ -1,0 +1,365 @@
+"""
+Step 6 and everything after it: name the cities, run the sanity checks, compute the global
+numbers with a bootstrap interval, build the robustness table, and write the dashboard data.
+
+Standard library only. Run from the repo root:
+
+    python analysis/build.py            real results from outputs/*.csv
+    python analysis/build.py --sample   made-up numbers, to preview the dashboard
+
+Inputs  outputs/floodplain_cities_<variant>.csv   (Earth Engine export, one per variant)
+        outputs/floodplain_summary_<variant>.csv  (optional, used for variant settings)
+Output  dashboard/data/data.js                    (loaded by dashboard/index.html)
+        outputs/sanity_report.md                  (checks from plan section 6c)
+
+City names come from Natural Earth populated places (public domain), downloaded once into
+analysis/cache/. The largest named place within 40 km of the city centre gives the name.
+"""
+
+import argparse
+import csv
+import json
+import math
+import random
+import sys
+import urllib.request
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT_DIR = ROOT / "outputs"
+CACHE = ROOT / "analysis" / "cache" / "ne_places.geojson"
+DATA_JS = ROOT / "dashboard" / "data" / "data.js"
+NE_URL = ("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/"
+          "geojson/ne_10m_populated_places_simple.geojson")
+
+BOOTSTRAP_N = 2000
+SEED = 42
+KNOWN_CASES = ["Dhaka", "Lagos", "Ho Chi Minh City"]
+
+NUM_COLS = ["lat", "lon", "pop2020", "built1990_km2", "built2020_km2", "growth_ratio",
+            "new_built_km2", "new_built_in_flood_km2", "built1990_in_flood_km2", "land_km2",
+            "land_in_flood_km2", "share_new_in_flood", "share_1990_in_flood",
+            "share_land_in_flood", "exposure_ratio", "selection_ratio"]
+
+# Human-readable labels for the robustness variants (plan table 6a).
+VARIANT_LABELS = {
+    "main": "Main run (RP100, GloFAS, >0 m, 1990–2020, SMOD, ≥2×)",
+    "rp10": "Return period RP10",
+    "rp500": "Return period RP500",
+    "aqueduct": "Flood map: WRI Aqueduct",
+    "depth05": "Depth cut-off > 0.5 m",
+    "w2000": "Time window 2000–2020",
+    "w2025": "Time window 2020–2025",
+    "ucdb": "City outlines: GHS-UCDB",
+    "growth15": "Growth filter ≥ 1.5×",
+    "growth0": "All 300k+ cities",
+}
+
+
+# ---------------------------------------------------------------- places and names
+
+def load_places():
+    if not CACHE.exists():
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
+        print(f"Downloading Natural Earth populated places to {CACHE} ...")
+        urllib.request.urlretrieve(NE_URL, CACHE)
+    feats = json.loads(CACHE.read_text(encoding="utf-8"))["features"]
+    places = []
+    for f in feats:
+        p = f["properties"]
+        places.append({
+            "name": p.get("nameascii") or p.get("name"),
+            "country": p.get("adm0name"),
+            "lat": float(p["latitude"]),
+            "lon": float(p["longitude"]),
+            "pop": float(p.get("pop_max") or 0),
+        })
+    return places
+
+
+def km(lat1, lon1, lat2, lon2):
+    r = math.radians
+    a = (math.sin(r(lat2 - lat1) / 2) ** 2
+         + math.cos(r(lat1)) * math.cos(r(lat2)) * math.sin(r(lon2 - lon1) / 2) ** 2)
+    return 12742 * math.asin(math.sqrt(a))
+
+
+def name_cities(cities, places):
+    """Largest Natural Earth place within 40 km of the centre; else a descriptive fallback."""
+    for c in cities:
+        if c.get("name"):
+            continue
+        best = None
+        for p in places:
+            if abs(p["lat"] - c["lat"]) > 0.5 or abs(p["lon"] - c["lon"]) > 0.7:
+                continue
+            if km(c["lat"], c["lon"], p["lat"], p["lon"]) <= 40 and (best is None or p["pop"] > best["pop"]):
+                best = p
+        if best:
+            c["name"] = best["name"]
+        else:
+            where = ", ".join(x for x in [c.get("region"), c.get("country")] if x)
+            c["name"] = f"Urban centre near {where}" if where else c["city_id"]
+            c["name_is_fallback"] = True
+
+
+# ---------------------------------------------------------------- reading the exports
+
+def to_num(v):
+    if v is None or v == "" or v.lower() in ("null", "nan", "none"):
+        return None
+    return float(v)
+
+
+def read_cities(path):
+    rows = []
+    with open(path, newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            c = {k: (r.get(k) or None) for k in ["city_id", "name", "country", "world_region", "region"]}
+            for k in NUM_COLS:
+                c[k] = to_num(r.get(k))
+            if not c["city_id"]:
+                c["city_id"] = f"uc_{c['lat']:.3f}_{c['lon']:.3f}"
+            rows.append(c)
+    return rows
+
+
+def read_summary(path):
+    if not path.exists():
+        return {}
+    with open(path, newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    return rows[0] if rows else {}
+
+
+# ---------------------------------------------------------------- metrics
+
+def global_metrics(cities):
+    s = lambda k: sum(c[k] or 0 for c in cities)
+    new, new_f = s("new_built_km2"), s("new_built_in_flood_km2")
+    old, old_f = s("built1990_km2"), s("built1990_in_flood_km2")
+    land, land_f = s("land_km2"), s("land_in_flood_km2")
+    s_new = new_f / new if new else None
+    s_old = old_f / old if old else None
+    s_land = land_f / land if land else None
+    return {
+        "n_cities": len(cities),
+        "new_built_km2": new,
+        "new_built_in_flood_km2": new_f,
+        "share_new_in_flood": s_new,
+        "share_1990_in_flood": s_old,
+        "share_land_in_flood": s_land,
+        "exposure_ratio": s_new / s_old if s_new is not None and s_old else None,
+        "selection_ratio": s_new / s_land if s_new is not None and s_land else None,
+        "cities_exposure_gt_1": sum(1 for c in cities if (c["exposure_ratio"] or 0) > 1),
+        "cities_with_e": sum(1 for c in cities if c["exposure_ratio"] is not None),
+    }
+
+
+def bootstrap_e(cities, n=BOOTSTRAP_N, seed=SEED):
+    """95% interval for global E from resampling the city table (plan section 5)."""
+    rng = random.Random(seed)
+    k = len(cities)
+    vals = []
+    for _ in range(n):
+        sample = [cities[rng.randrange(k)] for _ in range(k)]
+        e = global_metrics(sample)["exposure_ratio"]
+        if e is not None:
+            vals.append(e)
+    vals.sort()
+    if not vals:
+        return None, None
+    return vals[int(0.025 * len(vals))], vals[int(0.975 * len(vals)) - 1]
+
+
+def by_region(cities):
+    groups = {}
+    for c in cities:
+        groups.setdefault(c.get("world_region") or "Unknown", []).append(c)
+    out = []
+    for reg, cs in groups.items():
+        g = global_metrics(cs)
+        out.append({"region": reg, "n_cities": g["n_cities"],
+                    "new_built_in_flood_km2": g["new_built_in_flood_km2"],
+                    "exposure_ratio": g["exposure_ratio"],
+                    "cities_exposure_gt_1": g["cities_exposure_gt_1"]})
+    return sorted(out, key=lambda r: -r["new_built_in_flood_km2"])
+
+
+def sanity_checks(cities):
+    """Plan section 6(c)."""
+    checks = []
+    n = len(cities)
+    checks.append({"check": "City count close to 700", "pass": 500 <= n <= 900,
+                   "detail": f"{n} cities"})
+    bad = [c["name"] for c in cities if (c["new_built_km2"] or 0) > (c["land_km2"] or math.inf)]
+    checks.append({"check": "No city with new built-up larger than its land area",
+                   "pass": not bad, "detail": ", ".join(bad[:10]) or "none"})
+    shares = ["share_new_in_flood", "share_1990_in_flood", "share_land_in_flood"]
+    bad = [c["name"] for c in cities for k in shares
+           if c[k] is not None and not (0 <= c[k] <= 1)]
+    checks.append({"check": "All shares between 0 and 1", "pass": not bad,
+                   "detail": ", ".join(sorted(set(bad))[:10]) or "none"})
+    names = {(c["name"] or "").lower() for c in cities}
+    missing = [k for k in KNOWN_CASES if k.lower() not in names]
+    checks.append({"check": "Dhaka, Lagos and Ho Chi Minh City appear", "pass": not missing,
+                   "detail": "missing: " + ", ".join(missing) if missing else "all present"})
+    no_e = sum(1 for c in cities if c["exposure_ratio"] is None)
+    checks.append({"check": "Cities without E are reported separately", "pass": True,
+                   "detail": f"{no_e} cities had no flood-zone built-up at the start"})
+    return checks
+
+
+# ---------------------------------------------------------------- sample data
+
+def coarse_region(lat, lon):
+    """Rough world region for sample data only. Real runs take wld_rgn from LSIB."""
+    if lon < -30:
+        return "North America" if lat > 15 else "Latin America"
+    if lon < 60 and lat < 35 and not (lon > 35 and lat > 12):
+        return "Africa"
+    if lon < 60 and lat >= 35:
+        return "Europe"
+    if lon < 60:
+        return "Middle East"
+    if lon < 92 and lat < 37:
+        return "South Asia"
+    if lat < 20 and lon < 150:
+        return "Southeast Asia"
+    if lon >= 110 and lat < -10:
+        return "Oceania"
+    return "East Asia"
+
+
+def make_sample(places):
+    rng = random.Random(SEED)
+    pool = [p for p in places if p["pop"] >= 300_000 and -60 < p["lat"] < 78]
+    must = [p for p in pool if p["name"] in KNOWN_CASES]
+    rest = [p for p in pool if p["name"] not in KNOWN_CASES]
+    rng.shuffle(rest)
+    chosen = must + rest[:697]
+    cities = []
+    for p in chosen:
+        reg = coarse_region(p["lat"], p["lon"])
+        b90 = math.exp(rng.gauss(math.log(40), 0.9)) * (p["pop"] / 2e6) ** 0.3
+        growth = 2 + rng.expovariate(1 / 1.3)
+        new = b90 * (growth - 1) * rng.uniform(1.0, 1.15)
+        land = (b90 * growth) * rng.uniform(1.8, 3.5)
+        s_land = min(0.6, rng.betavariate(1.6, 9))
+        s_old = min(0.9, max(0.0, s_land * math.exp(rng.gauss(-0.1, 0.5))))
+        if rng.random() < 0.04:
+            s_old = 0.0
+        tilt = {"South Asia": 0.35, "Africa": 0.3, "Southeast Asia": 0.3, "East Asia": 0.15}.get(reg, 0)
+        s_new = min(0.95, s_land * math.exp(rng.gauss(0.2 + tilt, 0.45)))
+        c = {
+            "city_id": f"uc_{p['lat']:.3f}_{p['lon']:.3f}", "name": p["name"],
+            "country": p["country"], "world_region": reg, "region": None,
+            "lat": p["lat"], "lon": p["lon"], "pop2020": round(p["pop"]),
+            "built1990_km2": b90, "built2020_km2": b90 * growth, "growth_ratio": growth,
+            "new_built_km2": new, "new_built_in_flood_km2": new * s_new,
+            "built1990_in_flood_km2": b90 * s_old, "land_km2": land,
+            "land_in_flood_km2": land * s_land, "share_new_in_flood": s_new,
+            "share_1990_in_flood": s_old, "share_land_in_flood": s_land,
+            "exposure_ratio": s_new / s_old if s_old > 0 else None,
+            "selection_ratio": s_new / s_land if s_land > 0 else None,
+        }
+        cities.append(c)
+    variants = {"main": cities}
+    # Variants: perturb the main table so the robustness chart has something to show.
+    for key, shift in [("rp10", -0.12), ("rp500", 0.05), ("depth05", -0.06),
+                       ("w2000", 0.04), ("growth15", -0.03), ("w2025", 0.08)]:
+        vs = []
+        for c in cities:
+            d = dict(c)
+            f = math.exp(shift + rng.gauss(0, 0.1))
+            d["new_built_in_flood_km2"] = c["new_built_in_flood_km2"] * f
+            d["share_new_in_flood"] = min(1, c["share_new_in_flood"] * f)
+            if c["exposure_ratio"] is not None:
+                d["exposure_ratio"] = c["exposure_ratio"] * f
+            vs.append(d)
+        variants[key] = vs
+    return variants
+
+
+# ---------------------------------------------------------------- main
+
+def round_city(c):
+    out = {}
+    for k, v in c.items():
+        out[k] = round(v, 4) if isinstance(v, float) else v
+    return out
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--sample", action="store_true", help="made-up numbers to preview the dashboard")
+    args = ap.parse_args()
+
+    places = load_places()
+
+    if args.sample:
+        variants = make_sample(places)
+    else:
+        variants = {}
+        for path in sorted(OUT_DIR.glob("floodplain_cities_*.csv")):
+            key = path.stem.replace("floodplain_cities_", "")
+            variants[key] = read_cities(path)
+        if "main" not in variants:
+            sys.exit("No outputs/floodplain_cities_main.csv found. Export it from Earth Engine "
+                     "(CFG.variant = 'main') or run with --sample to preview.")
+        for cs in variants.values():
+            name_cities(cs, places)
+
+    main_cities = variants["main"]
+    main_cities.sort(key=lambda c: -(c["new_built_in_flood_km2"] or 0))
+    for i, c in enumerate(main_cities, 1):
+        c["rank"] = i
+
+    summary = global_metrics(main_cities)
+    summary["e_ci_low"], summary["e_ci_high"] = bootstrap_e(main_cities)
+
+    robustness = []
+    for key, cs in variants.items():
+        g = global_metrics(cs)
+        lo, hi = bootstrap_e(cs, n=500) if key != "main" else (summary["e_ci_low"], summary["e_ci_high"])
+        robustness.append({"variant": key, "label": VARIANT_LABELS.get(key, key),
+                           "n_cities": g["n_cities"], "exposure_ratio": g["exposure_ratio"],
+                           "ci_low": lo, "ci_high": hi})
+    signs = {r["exposure_ratio"] > 1 for r in robustness if r["exposure_ratio"] is not None}
+    summary["robust"] = len(signs) == 1
+
+    checks = sanity_checks(main_cities)
+
+    data = {
+        "meta": {"sample": args.sample, "generated": date.today().isoformat(),
+                 "bootstrap_n": BOOTSTRAP_N,
+                 "settings": read_summary(OUT_DIR / "floodplain_summary_main.csv")},
+        "summary": summary,
+        "checks": checks,
+        "regions": by_region(main_cities),
+        "robustness": robustness,
+        "cities": [round_city(c) for c in main_cities],
+    }
+    DATA_JS.parent.mkdir(parents=True, exist_ok=True)
+    DATA_JS.write_text("// Generated by analysis/build.py. Do not edit by hand.\n"
+                       "window.FLOOD_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n",
+                       encoding="utf-8")
+
+    report = ["# Sanity report" + (" (SAMPLE DATA)" if args.sample else ""), "",
+              "| Check | Result | Detail |", "|---|---|---|"]
+    report += [f"| {c['check']} | {'PASS' if c['pass'] else 'FAIL'} | {c['detail']} |" for c in checks]
+    report += ["", f"Global E = {summary['exposure_ratio']:.3f} "
+               f"(95% CI {summary['e_ci_low']:.3f}–{summary['e_ci_high']:.3f}), "
+               f"{summary['cities_exposure_gt_1']} of {summary['cities_with_e']} cities with E > 1, "
+               f"{summary['new_built_in_flood_km2']:.0f} km² new built-up in the flood zone.",
+               f"Robust across variants: {'yes' if summary['robust'] else 'NO'}"]
+    if not args.sample:
+        (OUT_DIR / "sanity_report.md").write_text("\n".join(report) + "\n", encoding="utf-8")
+    print("\n".join(report))
+    print(f"\nWrote {DATA_JS.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

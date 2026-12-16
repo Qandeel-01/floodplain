@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building into the Floodplain</title>
+<meta name="description" content="Are the world's fastest-growing cities building into the 100-year flood zone? A city-by-city map and ranking from open satellite data.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="viz-root">
+
+<div id="sample-banner" class="banner" hidden>
+  <strong>Preview with made-up numbers.</strong> These are not results. The real city table
+  replaces this data once the Earth Engine run is done.
+</div>
+
+<header class="wrap hero">
+  <p class="eyebrow">Open satellite study · about 700 fast-growing cities</p>
+  <h1>Building into the Floodplain</h1>
+  <p class="lede">For cities that at least doubled their built-up area since 1990, how much of the
+    new growth landed in the mapped 100-year river flood zone, and is that more or less than before?</p>
+  <p class="headline" id="headline"></p>
+  <p class="caveat"><strong>Lower bound.</strong> The flood map covers river floods on larger rivers
+    only. Coastal and rain-driven flooding are not counted, so real exposure is higher.</p>
+</header>
+
+<section class="wrap tiles" id="tiles" aria-label="Headline numbers"></section>
+
+<section class="wrap card" aria-labelledby="map-h">
+  <div class="card-head">
+    <div>
+      <h2 id="map-h">Where new building went into the flood zone</h2>
+      <p class="sub">Each circle is a city. Size shows new built-up area inside the flood zone. Colour shows the exposure ratio E. Click a city for details.</p>
+    </div>
+    <div class="filters">
+      <label>Region <select id="region-filter"><option value="">All regions</option></select></label>
+      <label>Find a city <input id="search" type="search" placeholder="e.g. Dhaka" list="city-list" autocomplete="off"></label>
+      <datalist id="city-list"></datalist>
+    </div>
+  </div>
+  <div class="map-row">
+    <div id="map" role="img" aria-label="World map of cities sized by new built-up in the flood zone"></div>
+    <aside id="detail" class="detail" aria-live="polite"></aside>
+  </div>
+  <div class="legend" id="map-legend"></div>
+</section>
+
+<section class="wrap grid2">
+  <div class="card" aria-labelledby="scatter-h">
+    <h2 id="scatter-h">Is new growth more exposed than the old city?</h2>
+    <p class="sub">x: share of the 1990 city in the flood zone. y: share of new growth in the flood zone.
+      Cities above the diagonal (E &gt; 1) grew into the flood zone faster than their old footprint sat in it.</p>
+    <div id="scatter" class="chart"></div>
+  </div>
+  <div class="card" aria-labelledby="region-h">
+    <h2 id="region-h">By world region</h2>
+    <p class="sub">New built-up inside the flood zone, km². E for the region is computed from summed areas.</p>
+    <div id="regions" class="chart"></div>
+  </div>
+</section>
+
+<section class="wrap card" aria-labelledby="robust-h">
+  <h2 id="robust-h">Does the finding hold when we change the assumptions?</h2>
+  <p class="sub">Global exposure ratio E with its 95% bootstrap interval, rerun with one setting changed each time. The finding is robust if every run stays on the same side of 1.</p>
+  <div id="robustness" class="chart"></div>
+</section>
+
+<section class="wrap card" aria-labelledby="table-h">
+  <div class="card-head">
+    <div>
+      <h2 id="table-h">City ranking</h2>
+      <p class="sub">Ranked by new built-up inside the flood zone. Click a column to sort, a row to show it on the map.</p>
+    </div>
+    <button id="download" class="btn" type="button">Download CSV</button>
+  </div>
+  <div class="table-wrap"><table id="table"></table></div>
+  <button id="more" class="btn ghost" type="button">Show more</button>
+</section>
+
+<section class="wrap grid2">
+  <div class="card">
+    <h2>How to read the numbers</h2>
+    <dl class="defs">
+      <dt>New built-up in flood zone</dt><dd>Area of buildings added 1990–2020 that sits inside the 100-year river flood zone (km²).</dd>
+      <dt>Exposure ratio E</dt><dd>Share of new growth in the flood zone ÷ share of the 1990 city in it. Above 1: the city is moving into the flood zone.</dd>
+      <dt>Selection ratio S</dt><dd>Share of new growth in the flood zone ÷ share of all city land in it. Above 1: building is drawn to flood-prone land more than chance.</dd>
+      <dt>100-year flood</dt><dd>A 1% chance in any year, about 26% over a 30-year mortgage.</dd>
+    </dl>
+  </div>
+  <div class="card">
+    <h2>Data and checks</h2>
+    <p class="sub">Built-up and population: GHSL R2023A (JRC). City outlines: GHS-SMOD urban centres. Flood zone: JRC GloFAS river flood hazard, RP100. Computed in Google Earth Engine. City names: Natural Earth.</p>
+    <ul id="checks" class="checks"></ul>
+    <p class="sub" id="generated"></p>
+  </div>
+</section>
+
+<footer class="wrap foot">Building into the Floodplain · open data, open code · rerun it with a different flood map</footer>
+
+<div id="tip" class="tip" role="tooltip" hidden></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="data/data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

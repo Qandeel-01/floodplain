@@ -107,16 +107,32 @@ def name_cities(cities, places):
 # ---------------------------------------------------------------- reading the exports
 
 def to_num(v):
-    if v is None or v == "" or v.lower() in ("null", "nan", "none"):
+    if v is None:
+        return None
+    v = v.strip().replace(",", "")   # Code Editor chart downloads use thousands separators
+    if v == "" or v.lower() in ("null", "nan", "none"):
         return None
     return float(v)
+
+
+# LSIB wld_rgn values are abbreviated; show them in full.
+REGION_NAMES = {
+    "S Asia": "South Asia", "SE Asia": "Southeast Asia", "E Asia": "East Asia",
+    "C Asia": "Central Asia", "Near East": "Middle East", "Eurasia": "Eurasia",
+    "N America": "North America", "S America": "South America", "Cntrl Am": "Central America",
+    "Caribbean": "Caribbean", "Africa": "Africa", "Europe": "Europe", "Oceania": "Oceania",
+}
+
+MIN_GROWTH = 2.0   # plan: built-up at least doubled
 
 
 def read_cities(path):
     rows = []
     with open(path, newline="", encoding="utf-8") as fh:
-        for r in csv.DictReader(fh):
+        for raw in csv.DictReader(fh):
+            r = {k.strip().lower(): v for k, v in raw.items() if k}
             c = {k: (r.get(k) or None) for k in ["city_id", "name", "country", "world_region", "region"]}
+            c["world_region"] = REGION_NAMES.get(c["world_region"], c["world_region"])
             for k in NUM_COLS:
                 c[k] = to_num(r.get(k))
             if not c["city_id"]:
@@ -306,6 +322,16 @@ def main():
         for path in sorted(OUT_DIR.glob("floodplain_cities_*.csv")):
             key = path.stem.replace("floodplain_cities_", "")
             variants[key] = read_cities(path)
+        if "main" in variants:
+            # The export holds every 300k+ city; the growth filter is applied here, so the
+            # growth-filter checks need no extra Earth Engine runs.
+            every = variants["main"]
+            variants["main"] = [c for c in every if (c["growth_ratio"] or 0) >= MIN_GROWTH]
+            variants.setdefault("growth15", [dict(c) for c in every if (c["growth_ratio"] or 0) >= 1.5])
+            variants.setdefault("growth0", [dict(c) for c in every])
+            for key in list(variants):
+                if key not in ("main", "growth15", "growth0"):
+                    variants[key] = [c for c in variants[key] if (c["growth_ratio"] or 0) >= MIN_GROWTH]
         if "main" not in variants:
             sys.exit("No outputs/floodplain_cities_main.csv found. Export it from Earth Engine "
                      "(CFG.variant = 'main') or run with --sample to preview.")

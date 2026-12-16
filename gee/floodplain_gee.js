@@ -180,9 +180,12 @@ var cities = stats
     });
   });
 
-// The global run keeps only cities that pass the filter. Test mode keeps all, to inspect them.
+// The global run exports every city with 300k+ people, and passes_filter marks the ones that
+// also grew at least CFG.minGrowth×. One export then serves the main table (passes_filter = 1),
+// the growth-filter checks (≥1.5×, all 300k+) and the dashboard's "all cities" view.
+// Test mode keeps all test cities, to inspect them.
 if (!CFG.testMode) {
-  cities = cities.filter(ee.Filter.eq('passes_filter', 1));
+  cities = cities.filter(ee.Filter.gte('pop2020', CFG.minPop2020));
 }
 
 // Country and world region (LSIB), province or state (GAUL), at the centre point.
@@ -203,12 +206,14 @@ cities = addAdmin(cities, ee.FeatureCollection('FAO/GAUL/2015/level1'), 'gaul',
 
 // ---------- Global summary (one row) ----------
 // Global E from summed areas, not averaged city ratios, so big cities count in proportion.
-var totNew = ee.Number(cities.aggregate_sum('new_built_km2'));
-var totNewF = ee.Number(cities.aggregate_sum('new_built_in_flood_km2'));
-var tot90 = ee.Number(cities.aggregate_sum('built1990_km2'));
-var tot90F = ee.Number(cities.aggregate_sum('built1990_in_flood_km2'));
-var totLand = ee.Number(cities.aggregate_sum('land_km2'));
-var totLandF = ee.Number(cities.aggregate_sum('land_in_flood_km2'));
+// Only cities that pass the filter count. analysis/build.py recomputes this with the interval.
+var main = cities.filter(ee.Filter.eq('passes_filter', 1));
+var totNew = ee.Number(main.aggregate_sum('new_built_km2'));
+var totNewF = ee.Number(main.aggregate_sum('new_built_in_flood_km2'));
+var tot90 = ee.Number(main.aggregate_sum('built1990_km2'));
+var tot90F = ee.Number(main.aggregate_sum('built1990_in_flood_km2'));
+var totLand = ee.Number(main.aggregate_sum('land_km2'));
+var totLandF = ee.Number(main.aggregate_sum('land_in_flood_km2'));
 
 var summary = ee.FeatureCollection([ee.Feature(null, {
   variant: CFG.variant,
@@ -217,7 +222,8 @@ var summary = ee.FeatureCollection([ee.Feature(null, {
   return_period: CFG.returnPeriod,
   min_depth_m: CFG.minDepth,
   min_growth: CFG.minGrowth,
-  n_cities: cities.size(),
+  n_cities: main.size(),
+  n_cities_300k: cities.size(),
   new_built_km2: totNew,
   new_built_in_flood_km2: totNewF,
   share_new_in_flood: totNewF.divide(totNew),
@@ -225,7 +231,7 @@ var summary = ee.FeatureCollection([ee.Feature(null, {
   share_land_in_flood: totLandF.divide(totLand),
   exposure_ratio: totNewF.divide(totNew).divide(tot90F.divide(tot90)),
   selection_ratio: totNewF.divide(totNew).divide(totLandF.divide(totLand)),
-  cities_exposure_gt_1: cities.filter(ee.Filter.gt('exposure_ratio', 1)).size()
+  cities_exposure_gt_1: main.filter(ee.Filter.gt('exposure_ratio', 1)).size()
 })]);
 
 // ---------- Outputs ----------

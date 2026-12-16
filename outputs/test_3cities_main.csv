@@ -1,0 +1,4 @@
+name,built1990_in_flood_km2,built1990_km2,built2020_km2,city_id,country,exposure_ratio,growth_ratio,land_in_flood_km2,land_km2,lat,lon,new_built_in_flood_km2,new_built_km2,passes_filter,pop2020,region,selection_ratio,share_1990_in_flood,share_land_in_flood,share_new_in_flood,world_region
+Lagos,37.72,273.315,407.115,uc_6.581_3.310,Nigeria,1.078,1.49,216.727,"1,156.411",6.581,3.31,19.902,133.8,0,"11,687,003",Lagos,0.794,0.138,0.187,0.149,Africa
+Dhaka,82.335,164.791,265.138,uc_23.821_90.450,Bangladesh,1.064,1.609,"1,549.943","2,285.619",23.821,90.45,53.366,100.348,0,"25,508,728",Dhaka,0.784,0.5,0.678,0.532,S Asia
+Ho Chi Minh City,28.928,112.325,340.614,uc_10.848_106.717,Vietnam,1.433,3.032,636.023,"1,422.095",10.848,106.717,84.247,228.29,1,"12,797,886",Ho Chi Minh City,0.825,0.258,0.447,0.369,SE Asia

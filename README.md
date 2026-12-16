@@ -284,7 +284,7 @@ floodplain/
    | Depth > 0.5 m | `minDepth: 0.5` | `depth05` |
    | 2000–2020 / 2020–2025 | `yearStart: 2000` / `yearStart: 2020, yearEnd: 2025` | `w2000` / `w2025` |
    | GHS-UCDB outlines | `ucdbAsset: '<your asset>'` | `ucdb` |
-   | Growth ≥ 1.5× / all 300k+ | `minGrowth: 1.5` / `0` | `growth15` / `growth0` |
+   | Growth ≥ 1.5× / all 300k+ | no rerun: the main export holds every 300k+ city and `build.py` filters it | (automatic) |
    | Aqueduct flood map | needs an uploaded Aqueduct asset in place of GloFAS | `aqueduct` |
 
    Other settings: `minPop2020` (300000), `driveFolder`, `tileScale` (raise to 8 or 16 if out of memory).

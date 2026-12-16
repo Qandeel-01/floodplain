@@ -1,41 +1,291 @@
 # Building into the Floodplain
 
-For cities that at least doubled their built-up area between 1990 and 2020, how much of the new
-growth landed in the mapped 100-year river flood zone, and is that more or less than before?
+> Are the world's fastest-growing cities building into the 100-year flood zone?
 
-Full plan: [docs/Floodplain_Plan_and_Methodology.pdf](docs/Floodplain_Plan_and_Methodology.pdf)
+A six-week, one-person study that answers this for about 700 cities, using only free satellite data
+and Google Earth Engine (GEE). Nothing is downloaded. The output is a city-by-city ranking that
+anyone can rerun.
 
-## What's in the project
+Full plan and methodology (PDF): **[docs/Floodplain_Plan_and_Methodology.pdf](docs/Floodplain_Plan_and_Methodology.pdf)**
 
-| Part | Where | Runs on |
+Status: **Draft, December 2026.** Week 1 (setup and test cities) has not started.
+
+---
+
+## Contents
+
+1. [The question](#1-the-question)
+2. [What is new](#2-what-is-new)
+3. [Data inputs](#3-data-inputs)
+4. [Methodology pipeline](#4-methodology-pipeline)
+5. [Metrics](#5-metrics)
+6. [Robustness and validation](#6-robustness-and-validation)
+7. [Outputs](#7-outputs)
+8. [Implementation plan (6 weeks)](#8-implementation-plan-6-weeks)
+9. [Limitations and risks](#9-limitations-and-risks)
+10. [Success criteria](#10-success-criteria)
+11. [Possible extensions](#11-possible-extensions)
+12. [Repository layout](#12-repository-layout)
+13. [How to run](#13-how-to-run)
+14. [Do we need a system, app or dashboard?](#14-do-we-need-a-system-app-or-dashboard)
+15. [References](#references)
+
+---
+
+## 1. The question
+
+**Main question.** The results must answer this sentence:
+
+> For cities that at least **doubled their built-up area** between 1990 and 2020, how much of the
+> new growth landed in the **mapped 100-year river flood zone**, and is that more or less than before?
+
+It splits into three questions, each answered by one number:
+
+| # | Question | Meaning | Answered by |
+|---|---|---|---|
+| 1 | **How much?** | Area of new buildings, in km², inside the flood zone, per city and in total | New built-up in flood zone |
+| 2 | **Faster than before?** | Is new growth more flood-exposed than the 1990 city was? Above 1 means yes | Exposure ratio **E** |
+| 3 | **By choice or by geography?** | Is growth drawn to the flood zone, or does the city just have a lot of floodplain? | Selection ratio **S** |
+
+## 2. What is new
+
+The broad finding is already published. This study does not claim to discover it. It adds a
+city-level, open and up-to-date version.
+
+| Study | Data | Reported at | What it leaves open |
+|---|---|---|---|
+| Rentschler et al. 2023, *Nature* | WSF-Evolution settlements, Fathom flood maps | Country, 1985–2015 | Flood data is commercial; no city ranking; stops in 2015 |
+| Tellman et al. 2021, *Nature* | Floods observed by MODIS | Flood events, 2000–2018 | Past floods only, not mapped hazard; people, not buildings |
+| Andreadis et al. 2022, *ERL* | Impervious surface, global floodplain map | Global grid | No per-city view or baseline comparison |
+
+**Contribution:** an open, rerunnable, city-level ranking with two baselines.
+
+- **City level.** About 700 cities, each with its own row, map and rank. Planners act on cities, not countries.
+- **Fully open.** Free data and one script. Anyone can check the numbers or rerun them with a different flood map.
+- **Up to date.** GHSL now runs to 2025, so we can see whether the trend has continued past 2015.
+
+## 3. Data inputs
+
+All inputs are in the public Earth Engine catalogue. Nothing is uploaded or downloaded.
+
+| Dataset | Earth Engine ID | Resolution | Used for |
+|---|---|---|---|
+| GHS-BUILT-S R2023A | `JRC/GHSL/P2023A/GHS_BUILT_S` | 100 m | Built-up m² per cell, 1990 and 2020 (2025 as extension) |
+| GHS-POP R2023A | `JRC/GHSL/P2023A/GHS_POP` | 100 m | 2020 population, for the 300k filter |
+| GHS-SMOD R2023A | `JRC/GHSL/P2023A/GHS_SMOD_V2-0` | 1 km | City outlines: class 30 "urban centre", same rule as GHS-UCDB |
+| GloFAS flood hazard | `JRC/CEMS_GLOFAS/FloodHazard/v1` | ~90 m | River flood extent, 100-year return period (RP100) |
+| FAO GAUL level 1 | `FAO/GAUL/2015/level1` | Vector | Country and region names |
+
+> A **100-year flood** has a 1% chance of happening in any given year. Over a 30-year mortgage,
+> that is about a 26% chance of being flooded at least once.
+
+## 4. Methodology pipeline
+
+Steps 1 to 5 run in a single Earth Engine pass. Step 6 runs on the small output table.
+
+| Step | What happens | Result |
 |---|---|---|
-| Steps 1 to 5: city outlines, growth, flood mask, per-city sums, metrics | `gee/floodplain_gee.js` | Google Earth Engine Code Editor |
-| Step 6 and later work: sanity checks, ranking, bootstrap CI, robustness table, charts | `analysis/` (to do) | Python on the ~700-row CSV |
-| Exported CSVs (city table, summary, one per variant) | `outputs/` | — |
-| Interactive map (deliverable 3) | `gee/app.js` (to do) | Earth Engine App, free hosting |
+| 1. Outline the cities | Turn 2020 urban-centre cells (SMOD class 30) into polygons. Cells that share a side join into one city | ~10,000 urban centres |
+| 2. Measure growth | For every 100 m cell, new built-up = 2020 built-up minus 1990 built-up, gains only | New built-up layer |
+| 3. Mark the flood zone | A cell is in the flood zone if RP100 depth > 0 | Flood mask F (0/1) |
+| 4. Add up per city | Sum eight layers per polygon on the native 100 m GHSL grid: built-up, growth, land and people, in and out of the flood zone | One row per city |
+| 5. Compute the metrics | Shares of new growth, old city and land in the flood zone; then E and S | E and S |
+| 6. Filter and rank | Keep cities with 300k+ people in 2020 and built-up growth ≥ 2×. Rank by new km² in the flood zone | ~700 cities, ranked |
 
-You don't need a server, database or custom dashboard. Earth Engine does the heavy compute, the
-result is a CSV under 1 MB, and the public map is an Earth Engine App.
+**Why each choice was made**
 
-## Metrics
-
-- `share_new_in_flood` s_new, `share_1990_in_flood` s_old, `share_land_in_flood` s_land
-- `exposure_ratio` E = s_new / s_old (empty when s_old = 0)
-- `selection_ratio` S = s_new / s_land
-
-## Running
-
-1. Register a non-commercial Earth Engine Cloud project.
-2. Paste `gee/floodplain_gee.js` into code.earthengine.google.com and click Run.
-3. In the Tasks tab, run both exports. The CSVs go to the `floodplain` Drive folder. Copy them into `outputs/`.
-
-## 6-week plan
-
-| Week | Deliverable |
+| Choice | Reason |
 |---|---|
-| W1 | Three-city test (Dhaka, Lagos, Ho Chi Minh City) |
-| W2 | Full city CSV, ~700 rows, sanity checks pass |
-| W3 | Robustness table (RP, flood map, depth, window, outlines, filter) |
-| W4 | Visual audit of 30 cities (≥80% pass), bootstrap CI for global E |
-| W5 | Ranking, regional breakdown, scatter chart, city maps |
-| W6 | Report, public CSV, script and EE App |
+| 2020 city outline for both years | Growth is counted inside the 2020 extent, as GHS-UCDB does. A different outline each year would mix growth with boundary changes |
+| Gross gains, not net change | Cells that lost buildings (demolition, data noise) would cancel and hide new construction elsewhere |
+| Sum on the GHSL grid | Built-up and population are counts per cell; summing on their native 100 m Mollweide grid avoids resampling errors |
+| Any depth counts as flooded | Matches the usual "in the 100-year flood zone" meaning. A 0.5 m cut-off is tested in section 6 |
+
+## 5. Metrics
+
+For a city, sum over its 100 m cells *p*. B90 and B20 are built-up m² in each year,
+N = max(B20 − B90, 0) is new built-up, A is cell area, and F is 1 inside the flood zone.
+
+```
+s_new  = Σ N_p·F_p   / Σ N_p        share of new growth in the flood zone
+s_old  = Σ B90_p·F_p / Σ B90_p      share of the 1990 city in the flood zone
+s_land = Σ A_p·F_p   / Σ A_p        share of city land in the flood zone
+
+Exposure ratio   E = s_new / s_old
+Selection ratio  S = s_new / s_land
+```
+
+- **E > 1**: the city is moving into the flood zone faster than its old footprint sat in it.
+- **S > 1**: new building is drawn to flood-prone land more than random placement within the city would give.
+- Cities with s_old = 0 get no E and are reported separately.
+
+**Worked example (made-up numbers)**
+
+| Quantity | Total | In flood zone | Share |
+|---|---|---|---|
+| Built-up 1990 | 40 km² | 4 km² | s_old = 10% |
+| New built-up | 50 km² | 9 km² | s_new = 18% |
+| City land | 300 km² | 36 km² | s_land = 12% |
+
+Built-up grew from 40 to 90 km² (2.25×), so the city passes the filter.
+E = 18 / 10 = **1.8**, S = 18 / 12 = **1.5**. New growth is 1.8× as flood-exposed as the old city,
+and 1.5× as likely to be in the flood zone as random placement would give.
+
+**Main results chart:** a scatter with s_old on the x-axis and s_new on the y-axis, one dot per
+city. Dots above the diagonal have E > 1.
+
+**Global summary.** The global E is computed from summed areas across all cities, not by averaging
+city ratios, so large cities count in proportion to their size. A second headline is the number of
+cities with E > 1. A 95% interval for the global E comes from 2,000 bootstrap resamples of the city table.
+
+Planned headline:
+
+> "**X of N** fast-growing cities built into the 100-year flood zone faster than their old
+> footprint, adding **Y km²** of exposed buildings since 1990."
+
+## 6. Robustness and validation
+
+**(a) Robustness checks.** Each reruns the same script with one setting changed. The finding is
+robust only if the global E stays on the same side of 1 in every check.
+
+| Check | Variants | What it rules out |
+|---|---|---|
+| Return period | RP10, **RP100 (main)**, RP500 | Result depends on one flood severity |
+| Flood map | **GloFAS (main)**, WRI Aqueduct Floods | Artefact of one hazard model |
+| Depth cut-off | **> 0 m (main)**, > 0.5 m | Driven by shallow fringe flooding |
+| Time window | **1990–2020 (main)**, 2000–2020, 2020–2025 | Trend has stopped or reversed |
+| City outlines | **SMOD 2020 (main)**, GHS-UCDB polygons | Depends on how cities are drawn |
+| Growth filter | **≥ 2× (main)**, ≥ 1.5×, all 300k+ cities | Only holds for the chosen sample |
+
+**(b) Visual audit.** Draw 30 cities at random, stratified by region. Compare the new-built-up and
+flood layers with Sentinel-2 imagery in the GEE map and record whether the growth really sits on
+low-lying river land. Report the pass share. Below 80% triggers a review of the flood mask.
+
+**(c) Sanity checks on the output table:**
+- City count close to 700
+- No city with new built-up larger than its land area
+- All shares between 0 and 1
+- Dhaka, Lagos and Ho Chi Minh City appear (known cases)
+
+## 7. Outputs
+
+| # | Deliverable | Description |
+|---|---|---|
+| 1 | **City table (CSV)** | One row per city: location, population, built-up in both years, growth, three shares, both ratios. ~700 rows, < 1 MB |
+| 2 | **Global summary** | Headline numbers, bootstrap interval and robustness table on one page |
+| 3 | **Interactive map** | An Earth Engine App. Click a city to see its new growth over the flood zone, with its numbers |
+| 4 | **Short report and open code** | A 6 to 8 page write-up, with the script published so anyone can rerun or change it |
+
+**City CSV columns**
+
+| Column | Meaning |
+|---|---|
+| `country`, `region` | From FAO GAUL, at the city's centre point |
+| `lat`, `lon` | Centre point of the city outline |
+| `pop2020` | People living in the city in 2020 |
+| `built1990_km2`, `built2020_km2` | Built-up area in each year |
+| `growth_ratio` | built2020 / built1990; 2 or more to be included |
+| `new_built_km2` | Gross new built-up, 1990 to 2020 |
+| `new_built_in_flood_km2` | The part of it inside the RP100 flood zone |
+| `share_new_in_flood` | s_new |
+| `share_1990_in_flood` | s_old |
+| `share_land_in_flood` | s_land |
+| `exposure_ratio` | E; empty when the 1990 city had no flood-zone built-up |
+| `selection_ratio` | S = s_new / s_land; empty when the city has no flood-zone land |
+
+## 8. Implementation plan (6 weeks)
+
+One analyst, about 8 to 10 hours a week. Compute is the free non-commercial Earth Engine tier,
+which needs a registered Google Cloud project. The global export should take minutes to a few hours.
+
+| Week | Tasks | Deliverable and done-when |
+|---|---|---|
+| W1 | Register Earth Engine project. Run the script on Dhaka, Lagos and Ho Chi Minh City only. Check layers on the map | Three-city table that looks right on the map |
+| W2 | Run the global export. Apply sanity checks 6(c). Fix failing cities | **Milestone:** full city CSV, ~700 rows, all checks pass |
+| W3 | Rerun each variant in 6(a). Collect global E per variant | Robustness table; headline sign stable |
+| W4 | Visual audit of 30 cities. Bootstrap interval for global E | Audit sheet with pass rate ≥ 80% |
+| W5 | Rank cities. Break down by region and city size. Scatter chart and maps | Top-20 table, regional chart, 3 city maps |
+| W6 | Write report. Publish CSV, script and Earth Engine App | **Milestone:** public release |
+
+## 9. Limitations and risks
+
+| Issue | Effect on results | How it is handled |
+|---|---|---|
+| GloFAS covers river floods only, on larger rivers | Coastal and rain-driven flooding missed, so exposure is **under-counted** | Report results as a lower bound; Aqueduct coastal as an extension |
+| Flood maps ignore local defences such as levees | Some protected areas counted as exposed | State it plainly; the 0.5 m depth check reduces the effect |
+| GHSL built-up is modelled from satellite data | Errors in single cells, especially 1990 | Sums over whole cities; visual audit of 30 cities |
+| Hazard map is from today, not 1990 | Rivers and channels may have moved | Accepted: the question is about today's risk |
+| SMOD outlines differ slightly from GHS-UCDB | City count may differ from 700 | Check against UCDB polygons (section 6) |
+| Earth Engine export runs out of memory | Delays week 2 | Raise `tileScale`, or split the world into regions |
+
+## 10. Success criteria
+
+- [ ] Global E is reported with a 95% interval, and its direction holds in every robustness check
+- [ ] Every city in the table has all metrics, or a stated reason why one is missing
+- [ ] At least 80% of the 30 audited cities pass the visual check
+- [ ] Someone else can rerun the script from the published code and get the same table
+- [ ] The report states the lower-bound caveat on its first page
+
+## 11. Possible extensions
+
+- **People, not just buildings.** Repeat with GHS-POP to count people living in new flood-zone growth.
+- **Coastal flooding.** Add Aqueduct coastal flood maps to cover delta cities properly.
+- **Policy link.** Compare cities with and without published flood-zone building rules.
+
+## 12. Repository layout
+
+```
+floodplain/
+├── README.md
+├── docs/
+│   └── Floodplain_Plan_and_Methodology.pdf   Plan and methodology (Dec 2026)
+├── gee/
+│   ├── floodplain_gee.js                     Steps 1–5 + exports (Earth Engine Code Editor)
+│   └── app.js                                (to do) Earth Engine App, deliverable 3
+├── analysis/                                 (to do) Python: sanity checks, ranking,
+│                                             bootstrap CI, robustness table, charts
+└── outputs/                                  Exported CSVs, one set per run/variant
+```
+
+## 13. How to run
+
+1. Register a **non-commercial Earth Engine** Google Cloud project at code.earthengine.google.com.
+2. Open the Code Editor, paste `gee/floodplain_gee.js`, and press **Run**.
+3. Settings are in the `CFG` block at the top of the script:
+
+   | Setting | Default | Notes |
+   |---|---|---|
+   | `minPop2020` | 300000 | Population filter |
+   | `minGrowth` | 2 | Built-up 2020 / 1990 |
+   | `returnPeriod` | 100 | 10, 20, 50, 100, 200 or 500 |
+   | `ucdbAsset` | null | Path to GHS-UCDB polygons; null derives outlines from SMOD |
+   | `driveFolder` | `floodplain` | Google Drive export folder |
+   | `tileScale` | 4 | Raise to 8 or 16 if the export runs out of memory |
+
+4. In the **Tasks** tab, run both exports (`floodplain_cities_RP100`, `floodplain_summary_RP100`).
+5. Copy the CSVs from Google Drive into `outputs/`, named by variant (for example `outputs/main/`, `outputs/rp500/`).
+6. The map loads on Dhaka with three layers: flood zone, new built-up, and new built-up inside the flood zone.
+
+## 14. Do we need a system, app or dashboard?
+
+**No custom system, backend or database.** The plan is built so that Google runs all the heavy work:
+
+| Need | What covers it | Build effort |
+|---|---|---|
+| Global raster processing | Earth Engine (`gee/floodplain_gee.js`) | Written; needs the W1 test run |
+| Post-processing on ~700 rows: sanity checks, bootstrap CI, robustness table, ranking, charts | Small Python scripts or notebook in `analysis/` | Small (W2–W5) |
+| Interactive map (deliverable 3) | **Earth Engine App** (GEE `ui` API), hosted free by Google | Medium (W6) |
+| Visual audit sheet (30 cities) | A spreadsheet plus the GEE map | None |
+| Report | 6–8 page document | Writing |
+
+A separate web dashboard (React, Streamlit and so on) would duplicate the Earth Engine App and add
+hosting and maintenance, so it is not in scope. One could be added later if the results need a
+public-facing site beyond the EE App, for example a sortable city table linked to the map.
+
+## References
+
+1. Rentschler, J. et al. (2023). Global evidence of rapid urban growth in flood zones since 1985. *Nature* 622, 87–92.
+2. Tellman, B. et al. (2021). Satellite imaging reveals increased proportion of population exposed to floods. *Nature* 596, 80–86.
+3. Andreadis, K. M. et al. (2022). Urbanizing the floodplain: global changes of imperviousness in flood-prone areas. *Environmental Research Letters* 17, 104024.
+4. Pesaresi, M. and Politis, P. (2023). GHS-BUILT-S R2023A. European Commission, Joint Research Centre.
+5. Baugh, C. et al. (2024). Global river flood hazard maps, GloFAS. European Commission, Joint Research Centre.

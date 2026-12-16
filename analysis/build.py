@@ -40,7 +40,7 @@ KNOWN_CASES = ["Dhaka", "Lagos", "Ho Chi Minh City"]
 NUM_COLS = ["lat", "lon", "pop2020", "built1990_km2", "built2020_km2", "growth_ratio",
             "new_built_km2", "new_built_in_flood_km2", "built1990_in_flood_km2", "land_km2",
             "land_in_flood_km2", "share_new_in_flood", "share_1990_in_flood",
-            "share_land_in_flood", "exposure_ratio", "selection_ratio"]
+            "share_land_in_flood", "exposure_ratio", "selection_ratio", "water_km2", "total_km2"]
 
 # Human-readable labels for the robustness variants (plan table 6a).
 VARIANT_LABELS = {
@@ -212,6 +212,12 @@ def sanity_checks(cities, every):
     bad = [c["name"] for c in cities if (c["new_built_km2"] or 0) > (c["land_km2"] or math.inf)]
     checks.append({"check": "No city with new built-up larger than its land area",
                    "pass": not bad, "detail": ", ".join(bad[:10]) or "none"})
+    # Land + permanent water must add up to the whole city area (catches masking errors).
+    bad = [c["name"] for c in cities if c.get("total_km2") and c.get("water_km2") is not None
+           and abs(c["land_km2"] + c["water_km2"] - c["total_km2"]) > 0.01 * c["total_km2"]]
+    if any(c.get("total_km2") for c in cities):
+        checks.append({"check": "Land + water = city area (within 1%)", "pass": not bad,
+                       "detail": ", ".join(bad[:10]) or "all cities"})
     shares = ["share_new_in_flood", "share_1990_in_flood", "share_land_in_flood"]
     bad = [c["name"] for c in cities for k in shares
            if c[k] is not None and not (0 <= c[k] <= 1)]

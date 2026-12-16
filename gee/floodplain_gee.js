@@ -73,9 +73,16 @@ var cellArea = ee.Image.pixelArea();
 
 // Permanent water (rivers, lakes) is not buildable, so it is left out of the land baseline.
 // Otherwise S is pulled down in river cities, where the channel itself is in the flood zone.
+// The water layer is 30 m. Its share of each 100 m GHSL cell is averaged from the full 30 m
+// pixels (reduceResolution). Reading it straight at 100 m uses a pre-shrunk copy with partly
+// masked pixels, which the sum counts as part-cells and so loses land (seen in the Week 1 test).
 var water = ee.Image('JRC/GSW1_4/GlobalSurfaceWater').select('occurrence')
-  .unmask(0).gte(CFG.permWater).rename('water');
-var landArea = cellArea.multiply(water.not());
+  .unmask(0).gte(CFG.permWater)
+  .reduceResolution({reducer: ee.Reducer.mean(), maxPixels: 1024})
+  .reproject(ghslProj)
+  .unmask(0)
+  .rename('water');                                  // fraction of the cell, 0 to 1
+var landArea = cellArea.multiply(ee.Image(1).subtract(water));
 
 // Everything summed per city in one pass. Built-up and area are in m².
 var stack = ee.Image.cat([
@@ -87,6 +94,7 @@ var stack = ee.Image.cat([
   landArea.rename('area'),
   landArea.multiply(flood).rename('areaFlood'),
   cellArea.multiply(water).rename('water'),
+  cellArea.rename('total'),                          // check: land + water = total
   pop2020.rename('pop2020')
 ]);
 
@@ -176,6 +184,7 @@ var cities = stats
       land_km2: area.divide(KM2),
       land_in_flood_km2: areaF.divide(KM2),
       water_km2: f.getNumber('water').divide(KM2),
+      total_km2: f.getNumber('total').divide(KM2),
       share_new_in_flood: shareNew,
       share_1990_in_flood: share1990,
       share_land_in_flood: shareLand,
@@ -248,13 +257,13 @@ var summary = ee.FeatureCollection([ee.Feature(null, {
 // ---------- Outputs ----------
 var COLS = ['city_id', 'name', 'country', 'world_region', 'region', 'lat', 'lon', 'pop2020',
   'built1990_km2', 'built2020_km2', 'growth_ratio', 'new_built_km2', 'new_built_in_flood_km2',
-  'built1990_in_flood_km2', 'land_km2', 'land_in_flood_km2', 'water_km2',
+  'built1990_in_flood_km2', 'land_km2', 'land_in_flood_km2', 'water_km2', 'total_km2',
   'share_new_in_flood', 'share_1990_in_flood', 'share_land_in_flood',
   'exposure_ratio', 'selection_ratio', 'passes_filter'];
 
 // Map layers for a visual check (rendered on demand as tiles, nothing stored).
 Map.setOptions('SATELLITE');
-Map.addLayer(water.selfMask(), {palette: ['0b2a5b']}, 'Permanent water (not counted as land)', false);
+Map.addLayer(water.gt(0.5).selfMask(), {palette: ['0b2a5b']}, 'Permanent water (not counted as land)', false);
 Map.addLayer(flood.selfMask(), {palette: ['1f78b4']}, 'Flood zone RP' + CFG.returnPeriod, true, 0.5);
 Map.addLayer(newBuilt.selfMask(), {min: 0, max: 5000, palette: ['fee08b', 'd73027']},
   'New built-up ' + CFG.yearStart + '→' + CFG.yearEnd);

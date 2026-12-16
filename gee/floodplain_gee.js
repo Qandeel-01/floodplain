@@ -13,6 +13,8 @@
  *   - Built-up:       GHS-BUILT-S R2023A (m² built per 100 m cell)
  *   - Population:     GHS-POP R2023A, 2020
  *   - Flood hazard:   JRC CEMS GloFAS river flood hazard, chosen return period (default RP100)
+ *   - Water:          JRC Global Surface Water 1.4, to leave permanent rivers and lakes out of
+ *                     the land baseline for S (nobody can build on them)
  *   - Names:          USDOS LSIB (country, world region), FAO GAUL level 1 (province/state)
  *
  * City names are not in any GEE dataset. They are added afterwards by analysis/build.py
@@ -38,7 +40,8 @@ var CFG = {
   yearStart: 1990,      // GHSL epochs: 1975 to 2030 in 5-year steps. 2000 for the 2000–2020 check
   yearEnd: 2020,        // 2025 for the 2020–2025 check. City outlines use this year
   minPop2020: 300000,   // city population in 2020
-  minGrowth: 2,         // built-up end / built-up start. 1.5 or 0 for the growth-filter checks
+  minGrowth: 2,         // built-up end / built-up start. Sets passes_filter; build.py also derives ≥1.5× and all
+  permWater: 90,        // % of 1984–2021 observations with water = permanent water, left out of land
   returnPeriod: 100,    // GloFAS return period: 10, 20, 50, 100, 200 or 500
   minDepth: 0,          // flood if depth > this (m). 0.5 for the depth cut-off check
   ucdbAsset: null,      // e.g. 'projects/your-project/assets/GHS_UCDB'; null = derive from SMOD
@@ -68,6 +71,12 @@ var flood = ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/v1')
 var newBuilt = bEnd.subtract(bStart).max(0);
 var cellArea = ee.Image.pixelArea();
 
+// Permanent water (rivers, lakes) is not buildable, so it is left out of the land baseline.
+// Otherwise S is pulled down in river cities, where the channel itself is in the flood zone.
+var water = ee.Image('JRC/GSW1_4/GlobalSurfaceWater').select('occurrence')
+  .unmask(0).gte(CFG.permWater).rename('water');
+var landArea = cellArea.multiply(water.not());
+
 // Everything summed per city in one pass. Built-up and area are in m².
 var stack = ee.Image.cat([
   bStart.rename('built1990'),
@@ -75,8 +84,9 @@ var stack = ee.Image.cat([
   newBuilt.rename('newBuilt'),
   newBuilt.multiply(flood).rename('newBuiltFlood'),
   bStart.multiply(flood).rename('built1990Flood'),
-  cellArea.rename('area'),
-  cellArea.multiply(flood).rename('areaFlood'),
+  landArea.rename('area'),
+  landArea.multiply(flood).rename('areaFlood'),
+  cellArea.multiply(water).rename('water'),
   pop2020.rename('pop2020')
 ]);
 
@@ -142,7 +152,7 @@ var cities = stats
     var nb = f.getNumber('newBuilt');
     var nbF = f.getNumber('newBuiltFlood');
     var b90F = f.getNumber('built1990Flood');
-    var area = f.getNumber('area');
+    var area = f.getNumber('area');         // land only: permanent water left out
     var areaF = f.getNumber('areaFlood');
     var shareNew = ratio(nbF, nb);          // s_new: share of new growth in the flood zone
     var share1990 = ratio(b90F, b90);       // s_old: share of the start-year city in the flood zone
@@ -165,6 +175,7 @@ var cities = stats
       built1990_in_flood_km2: b90F.divide(KM2),
       land_km2: area.divide(KM2),
       land_in_flood_km2: areaF.divide(KM2),
+      water_km2: f.getNumber('water').divide(KM2),
       share_new_in_flood: shareNew,
       share_1990_in_flood: share1990,
       share_land_in_flood: shareLand,
@@ -237,12 +248,13 @@ var summary = ee.FeatureCollection([ee.Feature(null, {
 // ---------- Outputs ----------
 var COLS = ['city_id', 'name', 'country', 'world_region', 'region', 'lat', 'lon', 'pop2020',
   'built1990_km2', 'built2020_km2', 'growth_ratio', 'new_built_km2', 'new_built_in_flood_km2',
-  'built1990_in_flood_km2', 'land_km2', 'land_in_flood_km2',
+  'built1990_in_flood_km2', 'land_km2', 'land_in_flood_km2', 'water_km2',
   'share_new_in_flood', 'share_1990_in_flood', 'share_land_in_flood',
   'exposure_ratio', 'selection_ratio', 'passes_filter'];
 
 // Map layers for a visual check (rendered on demand as tiles, nothing stored).
 Map.setOptions('SATELLITE');
+Map.addLayer(water.selfMask(), {palette: ['0b2a5b']}, 'Permanent water (not counted as land)', false);
 Map.addLayer(flood.selfMask(), {palette: ['1f78b4']}, 'Flood zone RP' + CFG.returnPeriod, true, 0.5);
 Map.addLayer(newBuilt.selfMask(), {min: 0, max: 5000, palette: ['fee08b', 'd73027']},
   'New built-up ' + CFG.yearStart + '→' + CFG.yearEnd);

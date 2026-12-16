@@ -78,7 +78,9 @@ All inputs are in the public Earth Engine catalogue. Nothing is uploaded or down
 | GHS-POP R2023A | `JRC/GHSL/P2023A/GHS_POP` | 100 m | 2020 population, for the 300k filter |
 | GHS-SMOD R2023A | `JRC/GHSL/P2023A/GHS_SMOD_V2-0` | 1 km | City outlines: class 30 "urban centre", same rule as GHS-UCDB |
 | GloFAS flood hazard | `JRC/CEMS_GLOFAS/FloodHazard/v1` | ~90 m | River flood extent, 100-year return period (RP100) |
-| FAO GAUL level 1 | `FAO/GAUL/2015/level1` | Vector | Country and region names |
+| JRC Global Surface Water 1.4 | `JRC/GSW1_4/GlobalSurfaceWater` | 30 m | Permanent water (≥ 90% occurrence), left out of the land baseline for S |
+| USDOS LSIB | `USDOS/LSIB_SIMPLE/2017` | Vector | Country and world region |
+| FAO GAUL level 1 | `FAO/GAUL/2015/level1` | Vector | Province or state names |
 
 > A **100-year flood** has a 1% chance of happening in any given year. Over a 30-year mortgage,
 > that is about a 26% chance of being flooded at least once.
@@ -108,7 +110,8 @@ Steps 1 to 5 run in a single Earth Engine pass. Step 6 runs on the small output 
 ## 5. Metrics
 
 For a city, sum over its 100 m cells *p*. B90 and B20 are built-up m² in each year,
-N = max(B20 − B90, 0) is new built-up, A is cell area, and F is 1 inside the flood zone.
+N = max(B20 − B90, 0) is new built-up, A is cell **land** area (permanent rivers and lakes left
+out, since nobody can build on them), and F is 1 inside the flood zone.
 
 ```
 s_new  = Σ N_p·F_p   / Σ N_p        share of new growth in the flood zone
@@ -169,7 +172,30 @@ low-lying river land. Report the pass share. Below 80% triggers a review of the 
 - City count close to 700
 - No city with new built-up larger than its land area
 - All shares between 0 and 1
-- Dhaka, Lagos and Ho Chi Minh City appear (known cases)
+- Dhaka, Lagos and Ho Chi Minh City appear in the 300k+ table (known cases). See the Week 1
+  findings below: Dhaka and Lagos grow by filling in, so they miss the 2× filter
+
+## Week 1 test run (Dec 2026)
+
+First run of the script on the three test cities. It ran without errors, and the numbers recompute
+exactly from the raw areas. Saved in `outputs/test_3cities_main.csv`. This run predates the
+permanent-water fix, so its S values are from the older land baseline.
+
+| City | Pop 2020 | Built-up 1990 → 2020 | Growth | s_old → s_new | E | S (old baseline) |
+|---|---|---|---|---|---|---|
+| Dhaka | 25.5 M | 165 → 265 km² | 1.61× | 50% → 53% | 1.06 | 0.78 |
+| Lagos | 11.7 M | 273 → 407 km² | 1.49× | 14% → 15% | 1.08 | 0.79 |
+| Ho Chi Minh City | 12.8 M | 112 → 341 km² | 3.03× | 26% → 37% | 1.43 | 0.83 |
+
+What changed because of it:
+
+1. **Growth filter.** Dhaka and Lagos grow mostly by filling in and building upward, not
+   spreading out, so their built-up footprint did not double. The headline numbers keep the plan's
+   2× rule. The global export now holds **every 300k+ city** with a `passes_filter` flag, and the
+   dashboard has a "fast-growing only" switch, so Dhaka and Lagos stay visible and searchable. The
+   ≥1.5× and all-300k checks are computed from the same export, with no extra runs.
+2. **Selection ratio S.** The land baseline counted rivers and lakes as land, which pulled S
+   down in river cities. Permanent water is now left out (JRC Global Surface Water).
 
 ## 7. Outputs
 
@@ -195,13 +221,14 @@ low-lying river land. Report the pass share. Below 80% triggers a review of the 
 | `new_built_km2` | Gross new built-up, 1990 to 2020 |
 | `new_built_in_flood_km2` | The part of it inside the RP100 flood zone |
 | `built1990_in_flood_km2` | 1990 built-up inside the flood zone (for the global E) |
-| `land_km2`, `land_in_flood_km2` | City land area, total and in the flood zone (for the global S) |
+| `land_km2`, `land_in_flood_km2` | City land area excluding permanent water, total and in the flood zone (for S) |
+| `water_km2` | Permanent water inside the city outline (left out of land) |
 | `share_new_in_flood` | s_new |
 | `share_1990_in_flood` | s_old |
 | `share_land_in_flood` | s_land |
 | `exposure_ratio` | E; empty when the 1990 city had no flood-zone built-up |
 | `selection_ratio` | S = s_new / s_land; empty when the city has no flood-zone land |
-| `passes_filter` | 1 if pop ≥ 300k and growth ≥ 2× (all rows in the global run; useful in test mode) |
+| `passes_filter` | 1 if pop ≥ 300k and growth ≥ 2×. The global export holds every 300k+ city; this marks the main table |
 
 In a time-window variant, "1990" in a column name means `CFG.yearStart` and "2020" means `CFG.yearEnd`.
 
@@ -323,6 +350,7 @@ CSV under 1 MB, which the dashboard loads as a static file, so it can be hosted 
 | Part | What it shows |
 |---|---|
 | Headline + tiles | The planned headline sentence filled in, cities analysed, km² built in the flood zone, global E with its 95% interval, global S, share of cities with E > 1 |
+| Fast-growing switch | On: the plan's ≥2× cities (headline numbers). Off: every 300k+ city, slower growers dashed, with a note why they are not in the headline |
 | World map | Every city as a circle: size = new km² in the flood zone, colour = E (blue growing away, red growing into it). Satellite toggle. Region filter and city search |
 | City panel | Plain-language verdict for the city, share-in-flood-zone bars (1990 city vs new growth vs all land), population, growth, E, S, link to satellite view |
 | Scatter (s_old vs s_new) | The plan's main results chart. Above the diagonal = E > 1. Hover and click |

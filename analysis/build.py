@@ -357,6 +357,25 @@ def make_sample(places):
 
 # ---------------------------------------------------------------- main
 
+EPOCHS = list(range(1975, 2030, 5))
+
+
+def attach_timeseries(cities, path):
+    """Adds c["ts"] = {"built": [...], "flood": [...]} (km², one per GHSL epoch) from the
+    time-series export, and returns the totals over the given cities."""
+    if not path.exists():
+        return None
+    ts = {}
+    with open(path, newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            ts[r["city_id"]] = {"built": [round(to_num(r[f"built{y}_km2"]) or 0, 2) for y in EPOCHS],
+                                "flood": [round(to_num(r[f"flood{y}_km2"]) or 0, 2) for y in EPOCHS]}
+    for c in cities:
+        if c["city_id"] in ts:
+            c["ts"] = ts[c["city_id"]]
+    return ts
+
+
 def round_city(c):
     out = {}
     for k, v in c.items():
@@ -434,6 +453,25 @@ def main():
 
     checks = sanity_checks(main_cities, every)
 
+    # Time-lapse: per-epoch built-up, and totals over the fast-growing cities.
+    timeseries = None
+    if args.sample:
+        for c in every:   # made-up growth curves for the preview
+            b90, b20 = c["built1990_km2"], c["built2020_km2"]
+            f90, f20 = c["built1990_in_flood_km2"], c["built1990_in_flood_km2"] + c["new_built_in_flood_km2"]
+            lerp = lambda a, b, y: max(0, a + (b - a) * (y - 1990) / 30)
+            c["ts"] = {"built": [round(lerp(b90, b20, y), 2) for y in EPOCHS],
+                       "flood": [round(lerp(f90, f20, y), 2) for y in EPOCHS]}
+    else:
+        attach_timeseries(every, OUT_DIR / "floodplain_timeseries_main.csv")
+    with_ts = [c for c in main_cities if c.get("ts")]
+    if with_ts:
+        timeseries = {"epochs": EPOCHS, "projected_from": 2025, "n_cities": len(with_ts),
+                      "built": [round(sum(c["ts"]["built"][i] for c in with_ts), 1) for i in range(len(EPOCHS))],
+                      "flood": [round(sum(c["ts"]["flood"][i] for c in with_ts), 1) for i in range(len(EPOCHS))]}
+    frames_meta = ROOT / "dashboard" / "timelapse" / "frames.json"
+    frames = json.loads(frames_meta.read_text(encoding="utf-8")) if frames_meta.exists() and not args.sample else None
+
     data = {
         "meta": {"sample": args.sample, "generated": date.today().isoformat(),
                  "bootstrap_n": BOOTSTRAP_N, "min_growth": MIN_GROWTH,
@@ -443,6 +481,8 @@ def main():
         "checks": checks,
         "regions": by_region(main_cities),
         "robustness": robustness,
+        "timeseries": timeseries,
+        "frames": frames,
         "cities": [round_city(c) for c in every],   # all 300k+; "fast" marks the main table
     }
     DATA_JS.parent.mkdir(parents=True, exist_ok=True)

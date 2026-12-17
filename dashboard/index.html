@@ -48,6 +48,33 @@
   <div class="legend" id="map-legend"></div>
 </section>
 
+<section class="wrap card" id="timelapse-card" aria-labelledby="tl-h" hidden>
+  <div class="card-head">
+    <div>
+      <h2 id="tl-h">Watch it happen: 1975 → 2025</h2>
+      <p class="sub">Built-up area inside the 100-year flood zone, every five years. Press play, or drag the slider.
+        2025 is the satellite model's projection, not an observation.</p>
+    </div>
+  </div>
+  <div class="tl-controls">
+    <button id="tl-play" class="btn play" type="button" aria-label="Play">▶ Play</button>
+    <input id="tl-year" type="range" min="0" max="10" step="1" value="3" aria-label="Year">
+    <span id="tl-label" class="tl-year"></span>
+  </div>
+  <div class="tl-grid">
+    <div>
+      <div id="tl-stat" class="tl-stat"></div>
+      <div id="tl-chart" class="chart"></div>
+    </div>
+    <div>
+      <label class="tl-pick">City <select id="tl-city"></select></label>
+      <figure class="tl-frame"><img id="tl-img" alt=""><figcaption id="tl-cap"></figcaption></figure>
+      <p class="sub tl-key"><span style="background:#2b83ba;opacity:.6"></span>flood zone
+        <span style="background:#d7191c"></span>built-up inside it <span style="background:#f4a261"></span>built-up outside it</p>
+    </div>
+  </div>
+</section>
+
 <section class="wrap grid2">
   <div class="card" aria-labelledby="scatter-h">
     <h2 id="scatter-h">Is new growth more exposed than the old city?</h2>

@@ -201,6 +201,59 @@ def run_export(cfg):
         print("started", t.config["description"], t.id)
 
 
+EPOCHS = list(range(1975, 2030, 5))   # GHSL epochs; 2025 is GHSL's projection
+
+
+def run_timeseries(cfg):
+    """Built-up per city, inside and outside the flood zone, for every GHSL epoch 1975–2025.
+    Same city outlines (SMOD of year_end) and flood map as the main run. Feeds the time-lapse."""
+    cities, _, lay = build(cfg, test=cfg.test)
+    flood = lay["flood"]
+    proj = ee.Image(GHSL + "GHS_BUILT_S/2020").projection()
+    bands = []
+    for y in EPOCHS:
+        b = ee.Image(GHSL + f"GHS_BUILT_S/{y}").select("built_surface")
+        bands += [b.rename(f"b{y}"), b.multiply(flood).rename(f"f{y}")]
+    stack = ee.Image.cat(bands)
+    # Reuse the city outlines: rebuild them exactly as build() does, keyed by city_id.
+    smod = ee.Image(GHSL + f"GHS_SMOD_V2-0/{cfg.year_end}").select("smod_code")
+    pts = ee.FeatureCollection([ee.Feature(ee.Geometry.Point([lon, lat]), {"name": n})
+                                for n, lon, lat in TEST_CITIES])
+    region = pts.geometry().buffer(150000).bounds() if cfg.test else ee.Geometry.BBox(-180, -60, 180, 78)
+    centres = smod.eq(30).selfMask().reduceToVectors(
+        geometry=region, crs=smod.projection(), scale=1000, geometryType="polygon",
+        eightConnected=False, labelProperty="uc", maxPixels=1e10)
+
+    def with_id(f):
+        c = f.geometry().centroid(100)
+        lon, lat = ee.Number(c.coordinates().get(0)), ee.Number(c.coordinates().get(1))
+        return f.set("city_id", ee.String("uc_").cat(lat.format("%.3f")).cat("_").cat(lon.format("%.3f")))
+
+    keep = cities.aggregate_array("city_id")
+    centres = centres.map(with_id).filter(ee.Filter.inList("city_id", keep))
+    sums = stack.reduceRegions(collection=centres, reducer=ee.Reducer.sum(), crs=proj, scale=100,
+                               tileScale=cfg.tile_scale)
+
+    def to_km2(f):
+        props = {"city_id": f.get("city_id")}
+        for y in EPOCHS:
+            props[f"built{y}_km2"] = f.getNumber(f"b{y}").divide(KM2)
+            props[f"flood{y}_km2"] = f.getNumber(f"f{y}").divide(KM2)
+        return ee.Feature(None, props)
+
+    out = sums.map(to_km2)
+    cols = ["city_id"] + [f"{k}{y}_km2" for y in EPOCHS for k in ("built", "flood")]
+    if cfg.test:
+        for f in out.getInfo()["features"]:
+            p = f["properties"]
+            print(p["city_id"], " ".join(f"{y}:{p[f'flood{y}_km2']:.0f}/{p[f'built{y}_km2']:.0f}" for y in EPOCHS))
+        return
+    t = ee.batch.Export.table.toDrive(collection=out, description="floodplain_timeseries_" + cfg.variant,
+                                      folder=cfg.drive_folder, fileFormat="CSV", selectors=cols)
+    t.start()
+    print("started", t.config["description"], t.id)
+
+
 def status():
     for t in ee.data.getTaskList()[:15]:
         print(f"{t['state']:10} {t.get('description', ''):34} {t['id']}  {t.get('error_message', '')}")
@@ -234,6 +287,7 @@ def main():
     ap.add_argument("--export", action="store_true")
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--fetch", action="store_true")
+    ap.add_argument("--timeseries", action="store_true", help="built-up per GHSL epoch 1975-2025 (time-lapse)")
     ap.add_argument("--project", default=PROJECT)
     ap.add_argument("--variant", default="main")
     ap.add_argument("--year-start", type=int, default=1990)
@@ -249,6 +303,9 @@ def main():
     ap.add_argument("--tile-scale", type=int, default=4)
     cfg = ap.parse_args()
     ee.Initialize(project=cfg.project)
+    if cfg.timeseries:
+        run_timeseries(cfg)
+        return
     if cfg.test:
         run_test(cfg)
     if cfg.export:

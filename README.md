@@ -9,8 +9,9 @@ anyone can rerun.
 Full plan and methodology (PDF): **[docs/Floodplain_Plan_and_Methodology.pdf](docs/Floodplain_Plan_and_Methodology.pdf)**
 
 Status: **December 2026. Weeks 1–3 done:** test cities, global run (680 cities, all sanity checks
-pass) and 8 of 10 robustness checks. The dashboard runs on the real results. Still to do: visual
-audit of 30 cities, Aqueduct and UCDB checks, Earth Engine App, report.
+pass), 8 of 10 robustness checks, dashboard on real results with a 1975–2025 time-lapse, and the
+visual audit page (marking still to do). Still to do: mark the audit, Aqueduct and UCDB checks,
+Earth Engine App, report.
 
 **Who it is for:** city planners, journalists and residents. Anyone can open the dashboard, find
 their city, and see whether it is building into its river flood zone.
@@ -428,6 +429,19 @@ bootstrap 95% interval, sums by region, builds the robustness table from every v
 `outputs/`, writes `dashboard/data/data.js`, and writes `outputs/sanity_report.md`.
 No packages needed. The first run downloads Natural Earth places (5 MB) into `analysis/cache/`.
 
+### Time-lapse and visual audit
+
+```bash
+python gee/floodplain.py --timeseries     # built-up per epoch 1975–2025, per city → Drive
+python gee/floodplain.py --fetch          # then python analysis/build.py
+python analysis/frames.py                 # time-lapse images → dashboard/timelapse/
+python analysis/audit.py                  # 30-city visual audit → dashboard/audit/
+```
+
+The visual audit page is `dashboard/audit/index.html`: Sentinel-2 imagery beside the flood and
+new built-up layers for 30 cities drawn at random by region (seed 42). Mark each Pass, Fail or
+Unsure; the page tracks the pass rate against the plan's 80% target and downloads the sheet as CSV.
+
 ### Viewing the dashboard
 
 Open `dashboard/index.html` in a browser, or serve the folder:
@@ -457,6 +471,8 @@ CSV under 1 MB, which the dashboard loads as a static file, so it can be hosted 
 | Regions | km² in the flood zone and regional E. Click a bar to filter everything |
 | Robustness | Global E and its interval for every variant against the E = 1 line |
 | Ranking table | Sortable, filterable, CSV download |
+| **Time-lapse 1975 → 2025** | Play button and year slider. Global chart of km² built inside the flood zone (680 cities, 1,054 km² in 1975 → 5,928 km² in 2020; 20% → 29% of all built-up), and a city viewer with one image per 5-year epoch for the top 24 cities plus Dhaka and Lagos (red = built inside the flood zone, orange = outside). 2025 is GHSL's projection |
+| City trend | Every city panel has a 1975–2025 sparkline of its flood-zone built-up, and a "Watch the time-lapse" button when frames exist |
 | Data and checks | Sources, sanity check results, lower-bound caveat on top of the page |
 
 **Hosting.** The dashboard is static files. GitHub Pages needs a public repo (or a paid plan for a

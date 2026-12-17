@@ -236,6 +236,8 @@
       '<div class="sharebars"><b style="font-size:12.5px">Share in the flood zone</b>' +
         bar('1990 city', c.share_1990_in_flood, '') + bar('New growth', c.share_new_in_flood, 'new') +
         bar('All city land', c.share_land_in_flood, 'land') + '</div>' +
+      (c.ts ? '<div style="margin-top:8px"><b style="font-size:12.5px">Built-up inside the flood zone, 1975–2025</b>' + sparkline(c) + '</div>' : '') +
+      (timelapse.has && timelapse.has(c.city_id) ? '<button class="btn" id="watch" type="button" style="width:100%;margin:6px 0 8px">▶ Watch the time-lapse</button>' : '') +
       '<div class="row"><span>Population 2020</span><span>' + fmtPop(c.pop2020) + '</span></div>' +
       '<div class="row"><span>Built-up 1990 → 2020</span><span>' + f0(c.built1990_km2) + ' → ' + f0(c.built2020_km2) + ' km²</span></div>' +
       '<div class="row"><span>Growth</span><span>' + f1(c.growth_ratio) + '×</span></div>' +
@@ -243,6 +245,8 @@
       '<div class="row"><span>Selection ratio S</span><span>' + fmtE(c.selection_ratio) + '</span></div>' +
       '<div class="links">' + links.join(' · ') + ' · <a href="#" id="clear-sel">Clear</a></div>';
     document.getElementById('clear-sel').addEventListener('click', function (e) { e.preventDefault(); select(null); });
+    var w = document.getElementById('watch');
+    if (w) w.addEventListener('click', function () { timelapse.show(c.city_id); });
   }
 
   // ---------------------------------------------------------------- scatter: s_old vs s_new
@@ -423,6 +427,111 @@
     a.download = 'floodplain_cities' + (state.fastOnly ? '' : '_all300k') + (D.meta.sample ? '_SAMPLE' : '') + (state.region ? '_' + state.region.replace(/\W+/g, '_') : '') + '.csv';
     a.click();
   });
+
+  // ---------------------------------------------------------------- time-lapse 1975–2025
+  var timelapse = (function () {
+    var T = D.timeseries, FR = D.frames;
+    if (!T) return { show: function () {} };
+    document.getElementById('timelapse-card').hidden = false;
+    var E = T.epochs, n = E.length, idx = E.indexOf(1990), timer = null;
+    var slider = document.getElementById('tl-year'), label = document.getElementById('tl-label');
+    var playBtn = document.getElementById('tl-play');
+    slider.max = n - 1; slider.value = idx;
+
+    // Global chart: km² built inside the flood zone, fast-growing cities.
+    var W = 600, H = 300, m = { t: 14, r: 20, b: 30, l: 52 };
+    var svg = d3.select('#tl-chart').append('svg').attr('viewBox', [0, 0, W, H]);
+    var x = d3.scaleLinear().domain([E[0], E[n - 1]]).range([m.l, W - m.r]);
+    var y = d3.scaleLinear().domain([0, d3.max(T.flood) * 1.1]).nice().range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'grid').attr('transform', 'translate(' + m.l + ',0)')
+      .call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat('')).select('.domain').remove();
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(0,' + (H - m.b) + ')')
+      .call(d3.axisBottom(x).tickValues(E.filter(function (e) { return e % 10 === 5 || e === 2025; })).tickFormat(d3.format('d')));
+    svg.append('g').attr('class', 'axis').attr('transform', 'translate(' + m.l + ',0)')
+      .call(d3.axisLeft(y).ticks(5).tickFormat(function (v) { return f0(v); }));
+    svg.append('text').attr('x', m.l).attr('y', 9).text('km² built inside the flood zone (' + T.n_cities + ' fast-growing cities)');
+    var obs = E.map(function (e, i) { return [e, T.flood[i]]; }).filter(function (d) { return d[0] < T.projected_from; });
+    var proj = E.map(function (e, i) { return [e, T.flood[i]]; }).filter(function (d) { return d[0] >= T.projected_from - 5; });
+    var area = d3.area().x(function (d) { return x(d[0]); }).y0(y(0)).y1(function (d) { return y(d[1]); });
+    var line = d3.line().x(function (d) { return x(d[0]); }).y(function (d) { return y(d[1]); });
+    svg.append('path').attr('d', area(obs)).attr('fill', v('--pos-2')).attr('opacity', 0.12);
+    svg.append('path').attr('d', line(obs)).attr('fill', 'none').attr('stroke', v('--pos-2')).attr('stroke-width', 2);
+    svg.append('path').attr('d', line(proj)).attr('fill', 'none').attr('stroke', v('--pos-2')).attr('stroke-width', 2).attr('opacity', 0.4);
+    svg.append('text').attr('x', x(E[n - 1])).attr('y', y(T.flood[n - 1]) - 8).attr('text-anchor', 'end').text('projected');
+    var cursor = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).attr('stroke', v('--text-primary')).attr('stroke-width', 1);
+    var dot = svg.append('circle').attr('r', 5).attr('fill', v('--pos-2')).attr('stroke', v('--surface-1')).attr('stroke-width', 2);
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b)
+      .attr('fill', 'transparent').style('cursor', 'pointer')
+      .on('click', function (evt) { var yr = x.invert(d3.pointer(evt)[0]); setYear(d3.minIndex(E, function (e) { return Math.abs(e - yr); })); });
+
+    // City frames
+    var sel = document.getElementById('tl-city'), img = document.getElementById('tl-img'), cap = document.getElementById('tl-cap');
+    var frameIds = FR ? Object.keys(FR.cities) : [];
+    var frameCities = frameIds.map(function (id) { return byId[id]; }).filter(Boolean)
+      .sort(function (a, b) { return b.new_built_in_flood_km2 - a.new_built_in_flood_km2; });
+    sel.innerHTML = frameCities.map(function (c) {
+      return '<option value="' + esc(c.city_id) + '">' + esc(c.name) + ', ' + esc(c.country) + (c.fast ? '' : ' (grew < ' + MIN_G + '×)') + '</option>';
+    }).join('');
+    if (!frameCities.length) sel.parentNode.parentNode.innerHTML = '<p class="sub">City time-lapse images appear here once analysis/frames.py has been run.</p>';
+    var cache = {};
+    function preload(id) {
+      if (cache[id]) return; cache[id] = E.map(function (e) { var im = new Image(); im.src = 'timelapse/' + id + '_' + e + '.jpg'; return im; });
+    }
+    sel.addEventListener('change', function () { preload(sel.value); draw(); });
+
+    function draw() {
+      var i = idx, e = E[i];
+      label.textContent = e + (e >= T.projected_from ? '*' : '');
+      slider.value = i;
+      cursor.attr('x1', x(e)).attr('x2', x(e)); dot.attr('cx', x(e)).attr('cy', y(T.flood[i]));
+      var share = T.flood[i] / T.built[i];
+      document.getElementById('tl-stat').innerHTML = '<b>' + f0(T.flood[i]) + ' km²</b> built inside the flood zone in ' + e +
+        ' · ' + pct(share) + ' of all built-up' + (i > 0 ? ' · <span class="sub">' + (T.flood[i] >= T.flood[0] ? '+' : '') + f0(T.flood[i] - T.flood[0]) + ' km² since ' + E[0] + '</span>' : '');
+      var c = byId[sel.value];
+      if (c && c.ts) {
+        img.src = 'timelapse/' + c.city_id + '_' + e + '.jpg';
+        img.alt = c.name + ' in ' + e + ': flood zone and built-up';
+        cap.innerHTML = '<b>' + esc(c.name) + ', ' + e + '</b> · ' + f1(c.ts.flood[i]) + ' km² built inside the flood zone (' +
+          pct(c.ts.built[i] ? c.ts.flood[i] / c.ts.built[i] : 0) + ' of its built-up) · ' + FR.cities[c.city_id].width_km + ' km across';
+      }
+    }
+    function setYear(i) { idx = Math.max(0, Math.min(n - 1, i)); draw(); }
+    function stop() { clearInterval(timer); timer = null; playBtn.textContent = '▶ Play'; }
+    playBtn.addEventListener('click', function () {
+      if (timer) return stop();
+      if (idx >= n - 1) idx = 0;
+      playBtn.textContent = '❚❚ Pause';
+      draw();
+      timer = setInterval(function () { if (idx >= n - 1) return stop(); setYear(idx + 1); }, 900);
+    });
+    slider.addEventListener('input', function () { stop(); setYear(+slider.value); });
+    if (frameCities.length) { preload(frameCities[0].city_id); }
+    draw();
+    return {
+      has: function (id) { return frameIds.indexOf(id) >= 0; },
+      show: function (id) {
+        if (frameIds.indexOf(id) < 0) return;
+        sel.value = id; preload(id); stop(); setYear(0);
+        document.getElementById('timelapse-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setTimeout(function () { playBtn.click(); }, 700);
+      }
+    };
+  })();
+
+  // Sparkline of a city's built-up inside the flood zone, 1975–2025.
+  function sparkline(c) {
+    if (!c.ts || !D.timeseries) return '';
+    var E = D.timeseries.epochs, W = 280, H = 70, m = { t: 8, r: 8, b: 16, l: 8 };
+    var x = d3.scaleLinear().domain([E[0], E[E.length - 1]]).range([m.l, W - m.r]);
+    var y = d3.scaleLinear().domain([0, d3.max(c.ts.flood) || 1]).range([H - m.b, m.t]);
+    var pts = E.map(function (e, i) { return x(e).toFixed(1) + ',' + y(c.ts.flood[i]).toFixed(1); });
+    var i90 = E.indexOf(1990), i20 = E.indexOf(2020);
+    return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" width="100%"><polyline fill="none" stroke="' + v('--pos-2') +
+      '" stroke-width="2" points="' + pts.join(' ') + '"/>' +
+      [i90, i20].map(function (i) { return '<circle cx="' + x(E[i]) + '" cy="' + y(c.ts.flood[i]) + '" r="3.5" fill="' + v('--pos-2') + '"/>' +
+        '<text x="' + x(E[i]) + '" y="' + (H - 3) + '" text-anchor="middle">' + E[i] + '</text>'; }).join('') +
+      '<text x="' + (W - m.r) + '" y="' + (y(c.ts.flood[E.length - 1]) - 6) + '" text-anchor="end">' + f0(c.ts.flood[E.length - 1]) + ' km²</text></svg>';
+  }
 
   // ---------------------------------------------------------------- selection and render
   function select(id, fly) {

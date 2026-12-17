@@ -1,0 +1,2 @@
+system:index,cities_exposure_gt_1,exposure_ratio,flood_version,min_depth_m,min_growth,n_cities,n_cities_300k,new_built_in_flood_km2,new_built_km2,perm_water,return_period,selection_ratio,share_1990_in_flood,share_land_in_flood,share_new_in_flood,variant,year_end,year_start,.geo
+0,341,1.4432111166304127,v1,0,2,680,1813,3895.2715480000006,12543.691473999992,90,100,0.9964631142663716,0.2151703913341781,0.31163853061618735,0.31053630074320204,v1,2020,1990,"{""type"":""MultiPoint"",""coordinates"":[]}"

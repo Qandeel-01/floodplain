@@ -59,7 +59,7 @@ def layers():
     b20 = ee.Image(GHSL + "GHS_BUILT_S/2020").select("built_surface")
     new = b20.subtract(b90).max(0)
     depth = ee.ImageCollection("JRC/CEMS_GLOFAS/FloodHazard/v2_1").select("RP100_depth").mosaic()
-    flood = depth.gt(0)
+    flood = ee.Image(0).where(depth.gt(0), 1)          # unmasked, so .And(flood) is safe
     grey = s2.reduce(ee.Reducer.mean()).visualize(min=0, max=2500, palette=["000000", "ffffff"]).multiply(0.75).uint8()
     flood_v = flood.selfMask().visualize(palette=["2b83ba"], opacity=0.45)
     new_v = new.gt(1500).selfMask().visualize(palette=["f4a261"], opacity=0.85)       # new built-up outside

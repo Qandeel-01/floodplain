@@ -1,0 +1,26 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Standard library only: no install step. The Earth Engine module is stubbed in the tests.
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      # Rebuild from the committed Earth Engine exports and fail if the committed numbers are stale.
+      # (results_tables.md is not diffed: its city names come from GeoNames, which changes daily.)
+      - name: Rebuild results from outputs/*.csv
+        run: python analysis/build.py
+      - name: Committed sanity report matches the rebuild
+        run: git diff --exit-code -- outputs/sanity_report.md
+      - name: Dashboard sample build
+        run: python analysis/build.py --sample

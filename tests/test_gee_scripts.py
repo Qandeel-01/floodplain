@@ -5,6 +5,7 @@ command-line options must parse.
 """
 import re
 import sys
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -12,6 +13,13 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "gee"))
 sys.path.insert(0, str(ROOT / "analysis"))
+try:
+    import ee  # noqa: F401
+except ImportError:
+    # Nothing here talks to Earth Engine, so a stand-in module lets these tests run on a
+    # machine (or CI runner) without earthengine-api installed.
+    sys.modules["ee"] = types.ModuleType("ee")
+    sys.modules["ee"].Initialize = lambda *a, **k: None
 import floodplain  # noqa: E402
 import build  # noqa: E402
 

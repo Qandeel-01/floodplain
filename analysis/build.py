@@ -44,7 +44,8 @@ NUM_COLS = ["lat", "lon", "pop2020", "built1990_km2", "built2020_km2", "growth_r
 
 # Human-readable labels for the robustness variants (plan table 6a).
 VARIANT_LABELS = {
-    "main": "Main run (RP100, GloFAS, >0 m, 1990–2020, SMOD, ≥2×)",
+    "main": "Main run (RP100, GloFAS v2.1, >0 m, 1990–2020, SMOD, ≥2×)",
+    "v1": "Flood map: GloFAS v1",
     "rp10": "Return period RP10",
     "rp500": "Return period RP500",
     "aqueduct": "Flood map: WRI Aqueduct",

@@ -168,6 +168,10 @@ REGION_NAMES = {
 }
 
 MIN_GROWTH = 2.0   # plan: built-up at least doubled
+# A city's E divides by its 1990 flood-zone built-up. Below 1 km² that base is too small for
+# the ratio to mean much (Indore: E 10 from a share that rounds to 0%). Such cities keep their E
+# in the table but are flagged, and get a separate count. Global E is unaffected (summed areas).
+MIN_BASE_KM2 = 1.0
 
 
 def read_cities(path):
@@ -214,7 +218,13 @@ def global_metrics(cities):
         "selection_ratio": s_new / s_land if s_new is not None and s_land else None,
         "cities_exposure_gt_1": sum(1 for c in cities if (c["exposure_ratio"] or 0) > 1),
         "cities_with_e": sum(1 for c in cities if c["exposure_ratio"] is not None),
+        "cities_reliable": sum(1 for c in cities if c["exposure_ratio"] is not None and e_reliable(c)),
+        "cities_reliable_gt_1": sum(1 for c in cities if (c["exposure_ratio"] or 0) > 1 and e_reliable(c)),
     }
+
+
+def e_reliable(c):
+    return (c.get("built1990_in_flood_km2") or 0) >= MIN_BASE_KM2
 
 
 def bootstrap_e(cities, n=BOOTSTRAP_N, seed=SEED):
@@ -431,6 +441,7 @@ def main():
     main_cities.sort(key=lambda c: -(c["new_built_in_flood_km2"] or 0))
     for i, c in enumerate(every, 1):
         c["rank_all"] = i
+        c["e_reliable"] = e_reliable(c)
         c["fast"] = grows(c, MIN_GROWTH)
         c["rank"] = None
     for i, c in enumerate(main_cities, 1):
@@ -474,7 +485,7 @@ def main():
 
     data = {
         "meta": {"sample": args.sample, "generated": date.today().isoformat(),
-                 "bootstrap_n": BOOTSTRAP_N, "min_growth": MIN_GROWTH,
+                 "bootstrap_n": BOOTSTRAP_N, "min_growth": MIN_GROWTH, "min_base_km2": MIN_BASE_KM2,
                  "settings": read_summary(OUT_DIR / "floodplain_summary_main.csv")},
         "summary": summary,
         "summary_all": global_metrics(every),
@@ -497,6 +508,8 @@ def main():
                f"(95% CI {summary['e_ci_low']:.3f}–{summary['e_ci_high']:.3f}), "
                f"{summary['cities_exposure_gt_1']} of {summary['cities_with_e']} cities with E > 1, "
                f"{summary['new_built_in_flood_km2']:.0f} km² new built-up in the flood zone.",
+               f"With at least {MIN_BASE_KM2:g} km² of flood-zone built-up in 1990 (reliable city E): "
+               f"{summary['cities_reliable_gt_1']} of {summary['cities_reliable']} cities with E > 1.",
                f"Robust across variants: {'yes' if summary['robust'] else 'NO'}"]
     if not args.sample:
         (OUT_DIR / "sanity_report.md").write_text("\n".join(report) + "\n", encoding="utf-8")

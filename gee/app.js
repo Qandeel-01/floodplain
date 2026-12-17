@@ -20,15 +20,25 @@ var C = {flood: '2b83ba', inside: 'd7191c', outside: 'f4a261', text: '333333', m
 var cities = ee.FeatureCollection(ASSET).map(function (f) {
   return f.set('name_lc', ee.String(f.get('name')).toLowerCase());
 });
-var depth = ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/v2_1').select('RP100_depth').mosaic();
-var flood = ee.Image(0).where(depth.gt(0), 1);          // unmasked: "not flood" works everywhere
+// Display layers. The data are 100 m cells; drawn as-is they show as big squares when zoomed in.
+// Both are read with bilinear resampling and thresholded, so edges follow smooth contours.
+// Unmasked first, so "not flood" (the orange built-up outside) works everywhere.
+var flood = ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/v2_1').select('RP100_depth')
+  .map(function (i) { return i.gt(0).unmask(0).resample('bilinear'); }).max().gt(0.5);
 
-function builtLayer(year) {
-  var b = ee.Image(GHSL + 'GHS_BUILT_S/' + year).select('built_surface').gt(1500);  // ≥15% of cell
-  var outside = b.and(flood.not()).selfMask().visualize({palette: [C.outside], opacity: 0.9});
+function paint(b, alpha) {
+  var outside = b.and(flood.not()).selfMask().visualize({palette: [C.outside]});
   var inside = b.and(flood).selfMask().visualize({palette: [C.inside]});
-  return ee.ImageCollection([outside, inside]).mosaic();
+  return ee.ImageCollection([outside.updateMask(b.and(flood.not()).multiply(alpha)),
+                             inside.updateMask(b.and(flood).multiply(alpha))]).mosaic();
 }
+function builtLayer(year) {
+  var frac = ee.Image(GHSL + 'GHS_BUILT_S/' + year).select('built_surface').divide(10000).resample('bilinear');
+  var alpha = frac.clamp(0.15, 0.6).unitScale(0.15, 0.6).multiply(0.5).add(0.45);   // denser = more solid
+  return paint(frac.gt(0.15), alpha);                    // ≥15% of the ground built, as in the analysis
+}
+// Street-level detail: ESA WorldCover 10 m, built-up class, 2021 only.
+var detail10m = paint(ee.ImageCollection('ESA/WorldCover/v200').first().eq(50), ee.Image(0.9));
 
 function cityStyle(fc) {
   return fc.map(function (f) {
@@ -51,9 +61,10 @@ map.setControlVisibility({layerList: true, zoomControl: true, mapTypeControl: fa
 var floodLayer = ui.Map.Layer(flood.selfMask(), {palette: [C.flood]}, 'Flood zone (100-year, GloFAS v2.1)', true, 0.45);
 var builtLyr = ui.Map.Layer(builtLayer(2020), {}, 'Built-up 2020', true);
 var fastOnly = true;
+var detailLayer = ui.Map.Layer(detail10m, {}, 'Built-up 2021, 10 m detail (ESA WorldCover)', false);
 var cityLayer = ui.Map.Layer(cityStyle(cities.filter(ee.Filter.eq('fast', 1))), {}, 'Cities (colour = E)', true);
 var selLayer = ui.Map.Layer(ee.Image(), {}, 'Selected city', true);
-map.layers().reset([floodLayer, builtLyr, cityLayer, selLayer]);
+map.layers().reset([floodLayer, builtLyr, detailLayer, cityLayer, selLayer]);
 
 // ---------------------------------------------------------------- side panel
 var H = function (t, size, bold) {
@@ -114,6 +125,15 @@ fastBox.onChange(function (on) {
   cityLayer.setEeObject(cityStyle(on ? cities.filter(ee.Filter.eq('fast', 1)) : cities));
 });
 panel.add(fastBox);
+var detailBox = ui.Checkbox({label: 'Street-level detail (10 m, 2021 only)', value: false, style: {fontSize: '12px'}});
+detailBox.onChange(function (on) {
+  detailLayer.setShown(on); builtLyr.setShown(!on);
+  if (on) { stop(); if (map.getZoom() < 12) map.setZoom(12); }
+});
+panel.add(detailBox);
+panel.add(ui.Label('The study data are 100 m squares, so edges are smoothed for display. The 10 m layer is ' +
+  'a sharper 2021 map from another source, for looking at streets; numbers come from the 100 m data.',
+  {fontSize: '11px', color: C.muted, margin: '0 8px 6px'}));
 
 // Search
 var search = ui.Textbox({placeholder: 'Find a city, e.g. Dhaka', style: {stretch: 'horizontal'}});

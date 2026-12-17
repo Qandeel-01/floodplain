@@ -16,13 +16,22 @@
 </div>
 
 <header class="wrap hero">
-  <p class="eyebrow">Open satellite study · about 700 fast-growing cities</p>
-  <h1>Building into the Floodplain</h1>
-  <p class="lede">For cities that at least doubled their built-up area since 1990, how much of the
-    new growth landed in the mapped 100-year river flood zone, and is that more or less than before?</p>
+  <p class="eyebrow">Open satellite study · the world's fast-growing cities, 1990–2020</p>
+  <h1>Is your city building where rivers flood?</h1>
+  <p class="lede">Cities are growing fast. We used free satellite data to check how much of the new
+    building since 1990 went onto land that a river is likely to flood, and whether that is getting worse.</p>
+  <form class="finder" id="finder" role="search" autocomplete="off">
+    <label for="search">Find your city</label>
+    <div class="finder-row">
+      <input id="search" type="search" placeholder="Type a city, e.g. Dhaka, Lagos, Karachi" list="city-list">
+      <button class="btn primary" type="submit">Show me</button>
+    </div>
+    <p class="finder-msg" id="finder-msg" aria-live="polite"></p>
+  </form>
+  <datalist id="city-list"></datalist>
   <p class="headline" id="headline"></p>
-  <p class="caveat"><strong>Lower bound.</strong> The flood map covers river floods on larger rivers
-    only. Coastal and rain-driven flooding are not counted, so real exposure is higher.</p>
+  <p class="caveat"><strong>The real risk is higher than shown.</strong> We only count floods from
+    large rivers. Floods from the sea, heavy rain or blocked drains are not included.</p>
 </header>
 
 <section class="wrap tiles" id="tiles" aria-label="Headline numbers"></section>
@@ -30,15 +39,15 @@
 <section class="wrap card" aria-labelledby="map-h">
   <div class="card-head">
     <div>
-      <h2 id="map-h">Where new building went into the flood zone</h2>
-      <p class="sub">Each circle is a city. Size shows new built-up area inside the flood zone. Colour shows the exposure ratio E. Click a city for details.</p>
+      <h2 id="map-h">Where new building went onto flood-prone land</h2>
+      <p class="sub">Each circle is a city. A bigger circle means more new building on flood-prone land.
+        <b>Red</b> means the city is building more and more in the flood zone; <b>blue</b> means it is moving away from it.
+        Tap or click a city to read its story.</p>
     </div>
     <div class="filters">
       <label>Region <select id="region-filter"><option value="">All regions</option></select></label>
       <label class="toggle"><span>Cities shown</span>
-        <span class="switch"><input id="fast-only" type="checkbox" checked> Fast-growing only (built-up ≥ 2×)</span></label>
-      <label>Find a city <input id="search" type="search" placeholder="e.g. Dhaka" list="city-list" autocomplete="off"></label>
-      <datalist id="city-list"></datalist>
+        <span class="switch"><input id="fast-only" type="checkbox" checked> Only cities that at least doubled in size</span></label>
     </div>
   </div>
   <div class="map-row">
@@ -52,8 +61,8 @@
   <div class="card-head">
     <div>
       <h2 id="tl-h">Watch it happen: 1975 → 2025</h2>
-      <p class="sub">Built-up area inside the 100-year flood zone, every five years. Press play, or drag the slider.
-        2025 is the satellite model's projection, not an observation.</p>
+      <p class="sub">How much was built on flood-prone land, every five years. Press play, or drag the slider.
+        2025 is an estimate, not a photo.</p>
     </div>
   </div>
   <div class="tl-controls">
@@ -75,7 +84,56 @@
   </div>
 </section>
 
-<section class="wrap grid2">
+<section class="wrap card" aria-labelledby="table-h">
+  <div class="card-head">
+    <div>
+      <h2 id="table-h">City ranking</h2>
+      <p class="sub">Cities with the most new building on flood-prone land come first. Click a column to sort, or a row to see that city.</p>
+    </div>
+    <button id="download" class="btn" type="button">Download CSV</button>
+  </div>
+  <div class="table-wrap"><table id="table"></table></div>
+  <button id="more" class="btn ghost" type="button">Show more</button>
+</section>
+
+<section class="wrap card" aria-labelledby="act-h">
+  <h2 id="act-h">What can you do?</h2>
+  <p class="sub">A river flood that has a 1-in-100 chance each year sounds rare, but over a 30-year
+    home loan it is about a 1-in-4 chance. Small steps make a big difference.</p>
+  <div class="acts">
+    <div class="act"><h3>If you live here</h3><ul>
+      <li>Ask your local council or disaster office whether your street is in a flood zone.</li>
+      <li>Know your evacuation route and keep important papers and a phone charger in a waterproof bag.</li>
+      <li>Sign up for flood warnings from your national weather or disaster agency.</li></ul></div>
+    <div class="act"><h3>If you are buying or renting</h3><ul>
+      <li>Check the official flood map before you sign, and ask if the plot has flooded before.</li>
+      <li>Prefer higher ground, raised floors and buildings away from riverbanks and drains.</li>
+      <li>Ask whether flood insurance is available and what it costs.</li></ul></div>
+    <div class="act"><h3>If you plan or report on the city</h3><ul>
+      <li>Use the map and ranking above to ask where new housing is being allowed.</li>
+      <li>Keep riverbanks and floodplains as parks, farms or wetlands where you can.</li>
+      <li>Download the table and the open code to check or extend this study.</li></ul></div>
+  </div>
+  <p class="sub small">This page is a planning aid, not an official flood map for any single house.
+    Always check with your local authority.</p>
+</section>
+
+<section class="wrap card" aria-labelledby="words-h">
+  <h2 id="words-h">The words on this page</h2>
+  <dl class="defs">
+    <dt>Flood zone (flood-prone land)</dt><dd>Land that a large river is expected to cover in a big flood, one with a 1% chance of happening in any year (a "100-year flood").</dd>
+    <dt>New building</dt><dd>Roofs and paved buildings that appeared between 1990 and 2020, seen from satellites.</dd>
+    <dt>Flood-risk trend</dt><dd>Compares new building with the old city. "1.5× more" means the share of new building in the flood zone is one and a half times the share of the 1990 city that was there. Above 1: the city is moving <b>into</b> the flood zone. Below 1: moving <b>away</b>. Researchers call this the exposure ratio E.</dd>
+    <dt>Fast-growing city</dt><dd>A city with 300,000+ people whose built-up area at least doubled since 1990.</dd>
+  </dl>
+</section>
+
+<details class="wrap card experts" id="experts">
+  <summary><h2>For researchers: method, charts and checks</h2>
+    <span class="sub">Exposure and selection ratios, robustness runs, and the data quality checks.</span></summary>
+
+<div class="experts-body">
+<section class="grid2">
   <div class="card" aria-labelledby="scatter-h">
     <h2 id="scatter-h">Is new growth more exposed than the old city?</h2>
     <p class="sub">x: share of the 1990 city in the flood zone. y: share of new growth in the flood zone.
@@ -89,25 +147,14 @@
   </div>
 </section>
 
-<section class="wrap card" aria-labelledby="robust-h">
+<section class="card" aria-labelledby="robust-h">
   <h2 id="robust-h">Does the finding hold when we change the assumptions?</h2>
   <p class="sub">Global exposure ratio E with its 95% bootstrap interval, rerun with one setting changed each time. The finding is robust if every run stays on the same side of 1.</p>
   <div id="robustness" class="chart"></div>
 </section>
 
-<section class="wrap card" aria-labelledby="table-h">
-  <div class="card-head">
-    <div>
-      <h2 id="table-h">City ranking</h2>
-      <p class="sub">Ranked by new built-up inside the flood zone. Click a column to sort, a row to show it on the map.</p>
-    </div>
-    <button id="download" class="btn" type="button">Download CSV</button>
-  </div>
-  <div class="table-wrap"><table id="table"></table></div>
-  <button id="more" class="btn ghost" type="button">Show more</button>
-</section>
 
-<section class="wrap grid2">
+<section class="grid2">
   <div class="card">
     <h2>How to read the numbers</h2>
     <dl class="defs">
@@ -115,7 +162,7 @@
       <dt>Exposure ratio E</dt><dd>Share of new growth in the flood zone ÷ share of the 1990 city in it. Above 1: the city is moving into the flood zone.</dd>
       <dt>† E not reliable</dt><dd>When less than 1 km² of the 1990 city sat in the flood zone, E divides by a tiny number and swings wildly. Those cities are grey on the map and marked † in the table; their shares are still shown.</dd>
       <dt>Selection ratio S</dt><dd>Share of new growth in the flood zone ÷ share of all city land in it. Above 1: building is drawn to flood-prone land more than chance.</dd>
-      <dt>100-year flood</dt><dd>A 1% chance in any year, about 26% over a 30-year mortgage.</dd>
+      <dt>People exposure ratio</dt><dd>Share of the city's people living in the flood zone in 2020 ÷ the same share in 1990 (GHS-POP).</dd>
     </dl>
   </div>
   <div class="card">
@@ -125,6 +172,8 @@
     <p class="sub" id="generated"></p>
   </div>
 </section>
+</div>
+</details>
 
 <footer class="wrap foot">Building into the Floodplain · open data, open code · rerun it with a different flood map</footer>
 

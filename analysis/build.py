@@ -43,7 +43,10 @@ KNOWN_CASES = ["Dhaka", "Lagos", "Ho Chi Minh City"]
 NUM_COLS = ["lat", "lon", "pop2020", "built1990_km2", "built2020_km2", "growth_ratio",
             "new_built_km2", "new_built_in_flood_km2", "built1990_in_flood_km2", "land_km2",
             "land_in_flood_km2", "share_new_in_flood", "share_1990_in_flood",
-            "share_land_in_flood", "exposure_ratio", "selection_ratio", "water_km2", "total_km2"]
+            "share_land_in_flood", "exposure_ratio", "selection_ratio", "water_km2", "total_km2",
+            # People (GHS-POP), start and end year; empty in exports made before these columns.
+            "pop_start", "pop_end", "pop_start_in_flood", "pop_end_in_flood",
+            "share_pop_start_in_flood", "share_pop_end_in_flood", "pop_exposure_ratio"]
 
 # Human-readable labels for the robustness variants (plan table 6a).
 VARIANT_LABELS = {
@@ -222,7 +225,22 @@ def global_metrics(cities):
         "cities_with_e": sum(1 for c in cities if c["exposure_ratio"] is not None),
         "cities_reliable": sum(1 for c in cities if c["exposure_ratio"] is not None and e_reliable(c)),
         "cities_reliable_gt_1": sum(1 for c in cities if (c["exposure_ratio"] or 0) > 1 and e_reliable(c)),
+        **people_metrics(cities),
     }
+
+
+def people_metrics(cities):
+    """People living in the flood zone, start vs end year (None when the export has no people columns)."""
+    if not cities or any(c.get("pop_end_in_flood") is None for c in cities):
+        return {"pop_start": None, "pop_end": None, "pop_start_in_flood": None, "pop_end_in_flood": None,
+                "pop_exposure_ratio": None, "share_new_pop_in_flood": None}
+    s = lambda k: sum(c[k] for c in cities)
+    ps, pe, psf, pef = s("pop_start"), s("pop_end"), s("pop_start_in_flood"), s("pop_end_in_flood")
+    return {"pop_start": ps, "pop_end": pe, "pop_start_in_flood": psf, "pop_end_in_flood": pef,
+            # Above 1: a larger share of the cities' people lives in the flood zone than at the start.
+            "pop_exposure_ratio": (pef / pe) / (psf / ps) if ps and pe and psf else None,
+            # Of the people the cities added, the share who live in the flood zone.
+            "share_new_pop_in_flood": (pef - psf) / (pe - ps) if pe != ps else None}
 
 
 def e_reliable(c):
@@ -300,6 +318,25 @@ def results_tables(main_cities, regions, sizes, n_top=20):
     L += [f"| {r['band']} | {r['n_cities']} | {f(r['new_built_in_flood_km2'], 0)} | "
           f"{f(100 * (r['share_new_in_flood'] or 0), 0)}% | {f(r['exposure_ratio'])} | {f(r['selection_ratio'])} | "
           f"{r['cities_exposure_gt_1']} of {r['cities_with_e']} |" for r in sizes]
+    g = people_metrics(main_cities)
+    if g["pop_end_in_flood"] is not None:
+        M = lambda v: f"{v / 1e6:.1f} M"
+        L += ["", "## People in the flood zone (GHS-POP, same cities)", "",
+              f"In 1990, {M(g['pop_start_in_flood'])} of {M(g['pop_start'])} people "
+              f"({100 * g['pop_start_in_flood'] / g['pop_start']:.0f}%) lived in the flood zone; in 2020, "
+              f"{M(g['pop_end_in_flood'])} of {M(g['pop_end'])} "
+              f"({100 * g['pop_end_in_flood'] / g['pop_end']:.0f}%). "
+              f"{100 * (g['share_new_pop_in_flood'] or 0):.0f}% of the people added live in the flood zone. "
+              f"People exposure ratio: {f(g['pop_exposure_ratio'])}.", "",
+              f"### Top {n_top} by added people in the flood zone", "",
+              "| # | City | Country | In flood zone 1990 | In flood zone 2020 | Added | Share 2020 | Ratio |",
+              "|---|---|---|---|---|---|---|---|"]
+        top = sorted(main_cities, key=lambda c: -(c["pop_end_in_flood"] - c["pop_start_in_flood"]))[:n_top]
+        for i, c in enumerate(top, 1):
+            L.append(f"| {i} | {c.get('name') or c['city_id']} | {c.get('country') or ''} | "
+                     f"{M(c['pop_start_in_flood'])} | {M(c['pop_end_in_flood'])} | "
+                     f"{M(c['pop_end_in_flood'] - c['pop_start_in_flood'])} | "
+                     f"{f(100 * (c.get('share_pop_end_in_flood') or 0), 0)}% | {f(c.get('pop_exposure_ratio'))} |")
     return "\n".join(L) + "\n"
 
 
@@ -558,6 +595,10 @@ def main():
                f"With at least {MIN_BASE_KM2:g} km² of flood-zone built-up in 1990 (reliable city E): "
                f"{summary['cities_reliable_gt_1']} of {summary['cities_reliable']} cities with E > 1.",
                f"Robust across variants: {'yes' if summary['robust'] else 'NO'}"]
+    if summary["pop_end_in_flood"] is not None:
+        report.append(f"People in the flood zone: {summary['pop_start_in_flood'] / 1e6:.1f} M → "
+                      f"{summary['pop_end_in_flood'] / 1e6:.1f} M; people exposure ratio "
+                      f"{summary['pop_exposure_ratio']:.3f}.")
     if not args.sample:
         (OUT_DIR / "results_tables.md").write_text(
             results_tables(main_cities, data["regions"], data["sizes"]), encoding="utf-8")

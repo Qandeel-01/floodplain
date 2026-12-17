@@ -323,6 +323,10 @@ What the test runs changed:
 | `exposure_ratio` | E; empty when the 1990 city had no flood-zone built-up |
 | `selection_ratio` | S = s_new / s_land; empty when the city has no flood-zone land |
 | `passes_filter` | 1 if pop ≥ 300k and growth ≥ 2×. The global export holds every 300k+ city; this marks the main table |
+| `pop_start`, `pop_end` | People in the city outline in the start and end year (GHS-POP) |
+| `pop_start_in_flood`, `pop_end_in_flood` | The part of them living in the flood zone |
+| `share_pop_start_in_flood`, `share_pop_end_in_flood` | Those as shares |
+| `pop_exposure_ratio` | share_pop_end / share_pop_start: above 1 means a larger share of the city's people now lives in the flood zone |
 
 In a time-window variant, "1990" in a column name means `CFG.yearStart` and "2020" means `CFG.yearEnd`.
 
@@ -361,7 +365,9 @@ which needs a registered Google Cloud project. The global export should take min
 
 ## 11. Possible extensions
 
-- **People, not just buildings.** Repeat with GHS-POP to count people living in new flood-zone growth.
+- **People, not just buildings.** Added Dec 2026: the city table counts people in the flood zone at the
+  start and end year (GHS-POP), and `outputs/results_tables.md` has a people section. This is the
+  exposure measure used in disaster risk reduction (Sendai Framework, Priority 1: understanding risk).
 - **Coastal flooding.** Add Aqueduct coastal flood maps to cover delta cities properly.
 - **Policy link.** Compare cities with and without published flood-zone building rules.
 

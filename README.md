@@ -3,7 +3,8 @@
 > Are the world's fastest-growing cities building into the 100-year flood zone?
 
 A six-week, one-person study that answers this for about 700 cities, using only free satellite data
-and Google Earth Engine (GEE). Nothing is downloaded. The output is a city-by-city ranking that
+and Google Earth Engine (GEE). All the heavy computation runs in Earth Engine; only the small
+result tables (and a public list of place names) are downloaded. The output is a city-by-city ranking that
 anyone can rerun.
 
 Full plan and methodology (PDF): **[docs/Floodplain_Plan_and_Methodology.pdf](docs/Floodplain_Plan_and_Methodology.pdf)**
@@ -75,7 +76,8 @@ city-level, open and up-to-date version.
 
 ## 3. Data inputs
 
-All inputs are in the public Earth Engine catalogue. Nothing is uploaded or downloaded.
+All inputs are in the public Earth Engine catalogue. Nothing is uploaded. City names are added
+afterwards from GeoNames (see `name` below), the only file downloaded outside Earth Engine.
 
 | Dataset | Earth Engine ID | Resolution | Used for |
 |---|---|---|---|
@@ -190,7 +192,7 @@ low-lying river land. Report the pass share. Below 80% triggers a review of the 
 |---|---|
 | Fast-growing cities (300k+ people, built-up ≥ 2×) | 680 (of 1,813 cities with 300k+) |
 | New built-up 1990–2020 inside the RP100 flood zone | 4,160 km² (33% of all new built-up) |
-| Global exposure ratio E | **1.45** (95% bootstrap interval 1.33–1.61) |
+| Global exposure ratio E | **1.45** (95% bootstrap interval 1.33–1.61; 1.14–1.51 resampling whole countries) |
 | Global selection ratio S | 0.99 |
 | Cities with E > 1 | 421 of 590 with a defined E (90 had no 1990 flood-zone built-up) |
 | Sanity checks (6c) | all pass (`outputs/sanity_report.md`) |
@@ -215,6 +217,7 @@ seeking out flood land; they are spreading across floodplains they already sit o
 | Time window 2020–2025 (same cities; 2025 built-up is GHSL's projection) | 667 | 1.28 | 1.19–1.43 |
 | Growth filter ≥ 1.5× | 1217 | 1.68 | 1.54–1.83 |
 | All 300k+ cities (no growth filter) | 1813 | 1.73 | 1.54–1.95 |
+| Main run without China | 422 | 1.29 | 1.17–1.51 |
 
 Time-window checks keep the same cities (those that doubled 1990–2020). The Aqueduct maps are read
 straight from the Earth Engine catalogue (`WRI/Aqueduct_Flood_Hazard_Maps/V2`, historical baseline,
@@ -305,7 +308,7 @@ What the test runs changed:
 | Column | Meaning |
 |---|---|
 | `city_id` | Stable id from the centre point (`uc_<lat>_<lon>`), for joining variants |
-| `name` | City name. Test mode: from `CFG.testCities`. Global run: added by `analysis/build.py` from Natural Earth |
+| `name` | City name. Test mode: from `CFG.testCities`. Global run: added by `analysis/build.py` from GeoNames cities15000 (CC BY 4.0) |
 | `country`, `world_region` | From USDOS LSIB, at the city's centre point |
 | `region` | Province or state, from FAO GAUL level 1 |
 | `lat`, `lon` | Centre point of the city outline |
@@ -376,17 +379,30 @@ which needs a registered Google Cloud project. The global export should take min
 ```
 floodplain/
 ├── README.md
+├── requirements.txt          earthengine-api (only for the Earth Engine scripts)
+├── .github/workflows/        CI: unit tests + rebuild check on every push and pull request
 ├── docs/
-│   └── Floodplain_Plan_and_Methodology.pdf   Plan and methodology (Dec 2026)
+│   ├── Floodplain_Plan_and_Methodology.pdf   Plan and methodology (Dec 2026)
+│   └── report.md             Report draft
 ├── gee/
-│   └── floodplain_gee.js     Steps 1–5 + exports. Test mode (3 cities) and global mode
+│   ├── floodplain_gee.js     Steps 1–5 + exports for the Code Editor. Test mode and global mode
+│   ├── floodplain.py         The same analysis from Python (test, export, status, fetch)
+│   ├── app.js                Earth Engine App (deliverable 3)
+│   └── upload_cities.py      City table → Earth Engine asset for the app
 ├── analysis/
-│   └── build.py              Step 6 onward: names, sanity checks, bootstrap CI, regions,
-│                             robustness table → dashboard data. Python 3, standard library only
-├── outputs/                  Earth Engine CSVs go here (floodplain_cities_<variant>.csv)
+│   ├── build.py              Step 6 onward: names, sanity checks, bootstrap CIs, regions,
+│   │                         robustness table → dashboard data. Standard library only
+│   ├── frames.py             Time-lapse images for the dashboard
+│   └── audit.py              30-city visual audit page
+├── tests/                    Unit tests (no Earth Engine login or package needed)
+├── outputs/                  Earth Engine CSVs (floodplain_cities_<variant>.csv) and generated
+│   │                         tables (sanity_report.md, results_tables.md)
+│   └── archive/              Early test runs kept for the record (incl. the water-mask bug runs)
 └── dashboard/                Public dashboard: static site, no server
     ├── index.html, app.js, style.css
-    └── data/data.js          Generated by build.py (currently SAMPLE data)
+    ├── data/data.js          Generated by build.py from the real results
+    ├── timelapse/            Generated by frames.py
+    └── audit/                Generated by audit.py
 ```
 
 ## 13. How to run
@@ -395,13 +411,14 @@ floodplain/
 
     python -m unittest discover -s tests -v
 
-No Earth Engine login needed. They check the metrics in `analysis/build.py`, the CSV reader, and
+No Earth Engine login or package needed (the `ee` module is stubbed when it is not installed).
+CI runs them on every push and pull request. They check the metrics in `analysis/build.py`, the CSV reader, and
 that `floodplain.py` and `floodplain_gee.js` export the same columns.
 
 ### Running from Python (recommended)
 
 `gee/floodplain.py` runs exactly the same analysis through the Earth Engine Python API. One-time
-setup: `pip install earthengine-api`, then `earthengine authenticate`.
+setup: `pip install -r requirements.txt`, then `earthengine authenticate`.
 
 ```bash
 python gee/floodplain.py --test                       # 3 test cities, prints and saves a table
@@ -449,10 +466,12 @@ python analysis/build.py            # real results from outputs/*.csv
 python analysis/build.py --sample   # made-up numbers, to preview the dashboard
 ```
 
-This names the cities, runs the sanity checks in 6(c), computes the global E with a 2,000-sample
-bootstrap 95% interval, sums by region, builds the robustness table from every variant CSV in
+This names the cities, runs the sanity checks in 6(c), computes the global E with 2,000-sample
+bootstrap 95% intervals (cities resampled; stratified by world region; whole countries resampled,
+since cities in one country are not independent), adds a without-China check, sums by region, builds the robustness table from every variant CSV in
 `outputs/`, writes `dashboard/data/data.js`, and writes `outputs/sanity_report.md`.
-No packages needed. The first run downloads Natural Earth places (5 MB) into `analysis/cache/`.
+No packages needed. The first run downloads GeoNames cities15000 and Natural Earth places (used
+for `--sample`) into `analysis/cache/`.
 
 ### Time-lapse and visual audit
 

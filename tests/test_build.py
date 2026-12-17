@@ -104,6 +104,34 @@ class Bootstrap(unittest.TestCase):
         self.assertLessEqual(lo1, e)
         self.assertGreaterEqual(hi1, e)
 
+    def test_summed_e_matches_global_metrics(self):
+        cs = [city(str(i), new_built_in_flood_km2=1 + i % 5, built1990_in_flood_km2=1 + i % 3) for i in range(40)]
+        self.assertAlmostEqual(build.summed_e(cs), build.global_metrics(cs)["exposure_ratio"])
+        self.assertIsNone(build.summed_e([city(built1990_in_flood_km2=0)]))
+
+    def test_region_scheme_keeps_region_counts(self):
+        # One region always has E = 4, the other E = 1. Stratifying keeps 30/10 in every
+        # resample, so every resample gives the same E and the interval collapses to a point.
+        hi = [city(f"a{i}", world_region="East Asia", new_built_in_flood_km2=8.0) for i in range(30)]
+        lo = [city(f"b{i}", world_region="Africa", new_built_in_flood_km2=2.0) for i in range(10)]
+        a, b = build.bootstrap_e(hi + lo, n=200, scheme="region")
+        self.assertAlmostEqual(a, b)
+        self.assertAlmostEqual(a, build.summed_e(hi + lo))
+        a, b = build.bootstrap_e(hi + lo, n=200, scheme="city")
+        self.assertLess(a, b)   # plain resampling lets the mix drift
+
+    def test_country_scheme_is_wider_when_one_country_dominates(self):
+        # 30 cities in one country with high E, 30 single-city countries with E = 1.
+        big = [city(f"c{i}", country="Big", new_built_in_flood_km2=8.0) for i in range(30)]
+        rest = [city(f"r{i}", country=f"K{i}", new_built_in_flood_km2=2.0) for i in range(30)]
+        lo_c, hi_c = build.bootstrap_e(big + rest, n=500, scheme="city")
+        lo_k, hi_k = build.bootstrap_e(big + rest, n=500, scheme="country")
+        self.assertGreater(hi_k - lo_k, hi_c - lo_c)
+
+    def test_unknown_scheme(self):
+        with self.assertRaises(ValueError):
+            build.bootstrap_e([city()], scheme="nope")
+
 
 class BySize(unittest.TestCase):
     def test_bands(self):

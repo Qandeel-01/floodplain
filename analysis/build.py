@@ -12,8 +12,9 @@ Inputs  outputs/floodplain_cities_<variant>.csv   (Earth Engine export, one per 
 Output  dashboard/data/data.js                    (loaded by dashboard/index.html)
         outputs/sanity_report.md                  (checks from plan section 6c)
 
-City names come from Natural Earth populated places (public domain), downloaded once into
-analysis/cache/. The largest named place within 40 km of the city centre gives the name.
+City names come from GeoNames (cities with 15,000+ people, CC BY 4.0, www.geonames.org),
+downloaded once into analysis/cache/. See name_cities() for how centres are matched to places.
+Sample mode uses Natural Earth populated places (public domain) for its made-up cities.
 """
 
 import argparse
@@ -30,6 +31,8 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "outputs"
 CACHE = ROOT / "analysis" / "cache" / "ne_places.geojson"
 DATA_JS = ROOT / "dashboard" / "data" / "data.js"
+GEONAMES = ROOT / "analysis" / "cache" / "cities15000.zip"
+GEONAMES_URL = "https://download.geonames.org/export/dump/cities15000.zip"
 NE_URL = ("https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/"
           "geojson/ne_10m_populated_places_simple.geojson")
 
@@ -79,6 +82,22 @@ def load_places():
     return places
 
 
+def load_geonames():
+    import zipfile
+    if not GEONAMES.exists():
+        GEONAMES.parent.mkdir(parents=True, exist_ok=True)
+        print(f"Downloading GeoNames cities15000 to {GEONAMES} ...")
+        urllib.request.urlretrieve(GEONAMES_URL, GEONAMES)
+    with zipfile.ZipFile(GEONAMES) as z:
+        text = z.read("cities15000.txt").decode("utf-8")
+    places = []
+    for line in text.splitlines():
+        f = line.split("\t")
+        places.append({"id": f[0], "name": f[1], "lat": float(f[4]), "lon": float(f[5]),
+                       "pop": float(f[14] or 0)})
+    return places
+
+
 def km(lat1, lon1, lat2, lon2):
     r = math.radians
     a = (math.sin(r(lat2 - lat1) / 2) ** 2
@@ -87,21 +106,45 @@ def km(lat1, lon1, lat2, lon2):
 
 
 def name_cities(cities, places):
-    """Largest Natural Earth place within 40 km of the centre; else a descriptive fallback."""
-    for c in cities:
+    """Give each urban centre a unique place name from Natural Earth.
+
+    Bigger cities choose first. A centre takes the largest unused place inside its rough radius
+    (from its area), else the nearest unused place within 30 km. A place name is used once, so a
+    satellite town is never labelled with its big neighbour's name; if nothing is left it becomes
+    "Urban centre near <nearest place>".
+    """
+    key = lambda p: p.get("id") or p["name"]
+    used = set()
+    order = sorted(cities, key=lambda c: -(c.get("pop2020") or 0))
+    taken_names = {c["name"] for c in order if c.get("name")}
+    for p in places:
+        if p["name"] in taken_names:
+            used.add(key(p))
+    for c in order:
         if c.get("name"):
             continue
-        best = None
+        area = c.get("total_km2") or c.get("land_km2") or 300
+        radius = math.sqrt(area / math.pi) + 5
+        near = []
         for p in places:
-            if abs(p["lat"] - c["lat"]) > 0.5 or abs(p["lon"] - c["lon"]) > 0.7:
+            if abs(p["lat"] - c["lat"]) > 1 or abs(p["lon"] - c["lon"]) > 1.2:
                 continue
-            if km(c["lat"], c["lon"], p["lat"], p["lon"]) <= 40 and (best is None or p["pop"] > best["pop"]):
-                best = p
-        if best:
-            c["name"] = best["name"]
+            d = km(c["lat"], c["lon"], p["lat"], p["lon"])
+            if d <= 60:
+                near.append((d, p))
+        inside = sorted((x for x in near if x[0] <= radius and key(x[1]) not in used),
+                        key=lambda x: -x[1]["pop"])
+        close = sorted((x for x in near if x[0] <= 30 and key(x[1]) not in used), key=lambda x: x[0])
+        pick = (inside or close or [None])[0]
+        if pick:
+            c["name"] = pick[1]["name"]
+            used.add(key(pick[1]))
+        elif near:
+            c["name"] = "Urban centre near " + min(near, key=lambda x: x[0])[1]["name"]
+            c["name_is_fallback"] = True
         else:
             where = ", ".join(x for x in [c.get("region"), c.get("country")] if x)
-            c["name"] = f"Urban centre near {where}" if where else c["city_id"]
+            c["name"] = f"Urban centre in {where}" if where else c["city_id"]
             c["name_is_fallback"] = True
 
 
@@ -118,7 +161,7 @@ def to_num(v):
 
 # LSIB wld_rgn values are abbreviated; show them in full.
 REGION_NAMES = {
-    "S Asia": "South Asia", "SE Asia": "Southeast Asia", "E Asia": "East Asia",
+    "S Asia": "South Asia", "SW Asia": "Southwest Asia", "SE Asia": "Southeast Asia", "E Asia": "East Asia",
     "C Asia": "Central Asia", "Near East": "Middle East", "Eurasia": "Eurasia",
     "N America": "North America", "S America": "South America", "Cntrl Am": "Central America",
     "Caribbean": "Caribbean", "Africa": "Africa", "Europe": "Europe", "Oceania": "Oceania",
@@ -339,8 +382,9 @@ def main():
         if "main" not in variants:
             sys.exit("No outputs/floodplain_cities_main.csv found. Export it from Earth Engine "
                      "(CFG.variant = 'main') or run with --sample to preview.")
+        gn = load_geonames()
         for cs in variants.values():
-            name_cities(cs, places)
+            name_cities(cs, gn)
 
     # The main export holds every 300k+ city. The plan's 2× growth filter is applied here, so
     # the growth-filter checks (≥1.5×, all 300k+) need no extra Earth Engine runs.

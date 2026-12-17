@@ -1,0 +1,31 @@
+city_id,name,country,world_region,verdict,confidence,note
+uc_4.935_6.318,Yenagoa,Nigeria,Africa,pass,high,Red patches on flat swampy Niger Delta land between river channels.
+uc_51.157_71.439,Astana,Kazakhstan,Central Asia,pass,medium,Red patches on flat land south of the meandering Ishim river where the flood zone follows the river.
+uc_22.825_108.306,Nanning,China,East Asia,pass,medium,Red patches mostly on flat terraces along the Yong River and its tributaries; a few northern patches sit further from the channel.
+uc_30.325_112.236,Jingzhou,China,East Asia,pass,high,Red patches on flat Yangtze plain farmland beside the river.
+uc_29.909_121.835,Zhaobaoshan,China,East Asia,pass,medium,"Red patches on flat reclaimed estuary/coastal plain between hills and the Yong estuary; coastal rather than purely riverine."
+uc_29.378_113.132,Yueyang,China,East Asia,pass,medium,Small red patches on low lake-shore land at the Dongting Lake / Yangtze edge; most growth is outside the flood zone.
+uc_27.820_114.389,Yichun,China,East Asia,pass,high,Red patches on the flat valley floor beside the Yuan River in a hilly region.
+uc_25.514_103.806,Qujing,China,East Asia,pass,medium,Red patches on the flat basin floor beside the canalised river on the east side; hills to the west are correctly excluded.
+uc_35.756_115.032,Puyang,China,East Asia,pass,low,"Red patches on flat North China Plain land; only a small channel is visible, so the large flood zone reflects the distant Yellow River floodplain."
+uc_24.784_118.537,Quanzhou,China,East Asia,pass,high,Red patches confined to flat land along the Jin River estuary.
+uc_37.544_121.307,Qingyang,China,East Asia,pass,high,Red patches on flat coastal plain beside a river running into the sea.
+uc_32.015_120.935,Nantong,China,East Asia,pass,high,Red patches on flat Yangtze delta land next to the estuary.
+uc_22.915_110.970,Nandu,China,East Asia,pass,high,Red patches on the flat valley floor along a meandering river between forested hills.
+uc_22.888_112.868,Shaping,China,East Asia,pass,high,Red patches on flat Pearl River Delta land beside the Xi River; hills to the south correctly excluded.
+uc_25.031_102.732,Kunming,China,East Asia,pass,medium,Red patches along the Panlong River corridor and the flat Dian Lake shore; plateau slopes are excluded.
+uc_29.285_120.213,Dongyang,China,East Asia,pass,high,Red patches on flat land directly along the river through the valley.
+uc_29.713_118.293,Huangshan,China,East Asia,pass,high,Red patches on valley floors at the river confluence; mountains are excluded.
+uc_33.857_115.774,Bozhou,China,East Asia,pass,medium,"Red patches on flat Huai plain beside the Guo River; flood zone covers almost the entire frame, which looks broad."
+uc_37.984_-1.141,Murcia,Spain,Europe,pass,high,Red patches on the flat Segura river vega; surrounding hills are excluded.
+uc_36.137_-115.154,Las Vegas,United States,North America,pass,medium,Small red patches strung along the Las Vegas Wash channel on flat desert floor.
+uc_-25.518_-54.617,Ciudad del Este,Paraguay,South America,unsure,low,"Red patches hug the Paraná and its reservoir arms, but the river here runs in a steep-banked gorge so the land may not be low floodplain."
+uc_32.294_72.303,Jauharabad,Pakistan,South Asia,pass,low,"Red patches on flat irrigated Punjab plain with the Jhelum visible to the southeast; flood mask is blocky and very extensive."
+uc_30.066_71.195,Muzaffargarh,Pakistan,South Asia,pass,high,Red patches on flat irrigated land between the Chenab and Indus; braided river visible to the southeast.
+uc_31.260_74.185,Raja Jang,Pakistan,South Asia,unsure,low,"Red patches on flat farmland, but no river or floodplain is visible in the frame and the flood mask is patchy."
+uc_27.863_79.912,Shāhjānpur,India,South Asia,pass,medium,Red patches on the flat floodplain west of the city along the meandering Garra river.
+uc_25.992_84.798,Marhaura,India,South Asia,pass,low,"Tiny scattered red dots on flat Gangetic plain with the Gandak visible to the northeast; flood zone covers nearly the whole frame."
+uc_22.314_73.179,Vadodara,India,South Asia,pass,low,"Red patches on flat land along the flood-zone corridor of the Vishwamitri river, which is hard to see in the imagery."
+uc_20.449_106.181,Nam Định,Vietnam,Southeast Asia,pass,high,Red patches on flat Red River delta paddy land beside the river.
+uc_13.373_100.997,Chon Buri,Thailand,Southeast Asia,unsure,medium,"Red patches in the north on low flat coastal/aquaculture land by the Gulf; no river visible, so flood source is unclear."
+uc_36.922_30.726,Antalya,Turkey,Southwest Asia,pass,low,"Small red patches along stream channels on the western coastal plain and near the eastern river mouth; the city plateau is excluded."

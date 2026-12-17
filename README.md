@@ -8,10 +8,13 @@ anyone can rerun.
 
 Full plan and methodology (PDF): **[docs/Floodplain_Plan_and_Methodology.pdf](docs/Floodplain_Plan_and_Methodology.pdf)**
 
-Status: **December 2026. Weeks 1–3 done:** test cities, global run (680 cities, all sanity checks
-pass), 8 of 10 robustness checks, dashboard on real results with a 1975–2025 time-lapse, and the
-visual audit page (marking still to do). Still to do: mark the audit, Aqueduct and UCDB checks,
-Earth Engine App, report.
+Status: **17 December 2026. Weeks 1–4 done, week 5 mostly done:** test cities, global run (680 cities,
+all sanity checks pass), 12 of 13 robustness runs incl. WRI Aqueduct (E above 1 in all), dashboard
+with 1975–2025 time-lapse, Earth Engine App, report draft, top-20 / region / city-size tables
+(`outputs/results_tables.md`). Visual audit pre-screened by Claude (27 pass, 0 fail, 3 unsure;
+`outputs/visual_audit_prescreen_claude.csv`), awaiting the analyst's own marks. Still to do: wider
+city-outline run (`cluster`, queued; Earth Engine quota is in restricted mode), confirm the audit,
+3 city maps, publish.
 
 **Who it is for:** city planners, journalists and residents. Anyone can open the dashboard, find
 their city, and see whether it is building into its river flood zone.

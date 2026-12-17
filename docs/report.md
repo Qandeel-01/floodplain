@@ -171,6 +171,12 @@ global E is 1.29, still clearly above 1.
 | 9 | Hanoi, Vietnam | 80 | 1.60 | 0.96 |
 | 10 | Tianjin, China | 73 | 1.66 | 1.14 |
 
+**By city size.** The pattern holds at every size: E is above 1 for small (300k–1M, E 1.45),
+mid-sized (1–5M, E 1.65) and the largest cities (5M+, E 1.32). The 19 largest cities hold 1,767 km²
+of the exposed new building, and 58% of their new growth lies in the flood zone, against 25% in
+smaller cities. Large delta cities such as Shanghai and Bangkok sit almost entirely on flood land, so
+their S is close to 1. The top 20, region and size tables are in `outputs/results_tables.md`.
+
 **The known cases.** Ho Chi Minh City passes the filter (3.0× growth) and ranks 8th, with E 1.43.
 Dhaka (E 1.06, 53 km²) and Lagos (E 1.08, 20 km²) also build into the flood zone but grew less than
 2×; so did Delhi (E 1.65, 69 km²), Cairo (E 1.20, 53 km²) and Jakarta (E 1.40, 20 km²). The 2× rule

@@ -33,14 +33,15 @@
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]; }); };
 
   // ---------------------------------------------------------------- colour by E (binned, diverging)
+  // label: the E range (for researchers); plain: the same bin in everyday words.
   var BINS = [
-    { max: 0.5, c: '--neg-3', label: '< 0.5' },
-    { max: 0.8, c: '--neg-2', label: '0.5–0.8' },
-    { max: 0.95, c: '--neg-1', label: '0.8–0.95' },
-    { max: 1.05, c: '--mid', label: '≈ 1' },
-    { max: 1.25, c: '--pos-1', label: '1.05–1.25' },
-    { max: 2, c: '--pos-2', label: '1.25–2' },
-    { max: Infinity, c: '--pos-3', label: '≥ 2' }
+    { max: 0.5, c: '--neg-3', label: '< 0.5', plain: 'Moving well away' },
+    { max: 0.8, c: '--neg-2', label: '0.5–0.8', plain: 'Moving away' },
+    { max: 0.95, c: '--neg-1', label: '0.8–0.95', plain: 'Slightly away' },
+    { max: 1.05, c: '--mid', label: '≈ 1', plain: 'No change' },
+    { max: 1.25, c: '--pos-1', label: '1.05–1.25', plain: 'Slightly into' },
+    { max: 2, c: '--pos-2', label: '1.25–2', plain: 'Moving into' },
+    { max: Infinity, c: '--pos-3', label: '≥ 2', plain: 'Moving well into' }
   ];
   function colorE(e) {
     if (e == null) return v('--none');
@@ -52,6 +53,23 @@
   var MIN_BASE = D.meta.min_base_km2 || 1;
   function colorCity(c) { return c.e_reliable === false ? v('--none') : colorE(c.exposure_ratio); }
 
+  // Everyday wording for a city's trend, used by the card, tooltip and table.
+  function trend(c) {
+    var e = c.exposure_ratio;
+    if (e == null) return { text: 'Not enough data', tone: 'none' };
+    if (c.e_reliable === false) return { text: 'Too little to tell', tone: 'none' };
+    if (e >= 1.25) return { text: 'Building more and more in the flood zone', tone: 'bad' };
+    if (e > 1.05) return { text: 'Building slightly more in the flood zone', tone: 'warn' };
+    if (e >= 0.95) return { text: 'About the same as before', tone: 'mid' };
+    return { text: 'Moving away from the flood zone', tone: 'good' };
+  }
+  // A football pitch (105 × 68 m) is about 0.00714 km², so 1 km² ≈ 140 pitches.
+  function pitches(km2) {
+    var n = km2 / 0.00714;
+    return n >= 1e6 ? f1(n / 1e6) + ' million' : n >= 1e4 ? f0(Math.round(n / 1e3)) + ',000' : f0(Math.round(n / 10) * 10);
+  }
+  var hasPeople = cities.some(function (c) { return c.pop_end_in_flood != null; });
+
   function visible() {
     return cities.filter(function (c) {
       return (!state.region || c.world_region === state.region) && (!state.fastOnly || c.fast);
@@ -61,27 +79,24 @@
   // ---------------------------------------------------------------- header, tiles, checks
   if (D.meta.sample) document.getElementById('sample-banner').hidden = false;
   var S = D.summary;
+  var relShare = S.cities_reliable ? S.cities_reliable_gt_1 / S.cities_reliable : null;
   document.getElementById('headline').innerHTML =
-    '<em>' + f0(S.cities_exposure_gt_1) + ' of ' + f0(S.cities_with_e) + '</em> fast-growing cities built into the ' +
-    '100-year flood zone faster than their old footprint, adding <em>' + f0(S.new_built_in_flood_km2) +
-    ' km²</em> of exposed buildings since 1990.' +
-    (S.cities_reliable ? '<br><span class="sub" style="font-weight:400">Counting only the ' + S.cities_reliable +
-      ' cities with a real flood-zone footprint in 1990 (≥ ' + MIN_BASE + ' km², ' + pct(d3.sum(cities.filter(function (c) {
-        return c.fast && c.e_reliable; }), function (c) { return c.new_built_in_flood_km2; }) / S.new_built_in_flood_km2) + ' of the exposed new building): ' +
-      S.cities_reliable_gt_1 + ' of them, ' + pct(S.cities_reliable_gt_1 / S.cities_reliable) + '.</span>' : '');
+    (relShare != null ? 'Of the fast-growing cities that already had buildings in a river flood zone in 1990, <em>' + Math.round(relShare * 10) +
+      ' in 10</em> now put a bigger share of their new homes, shops and factories there. ' : '') +
+    'Since 1990 these cities added <em>' + f0(S.new_built_in_flood_km2) + ' km²</em> of buildings there, about ' +
+    pitches(S.new_built_in_flood_km2) + ' football pitches.';
 
   var tiles = [
-    { v: f0(S.n_cities), l: 'fast-growing cities', n: '300k+ people, built-up at least doubled · ' + f0(cities.length) + ' cities with 300k+ in total' },
-    { v: f0(S.new_built_in_flood_km2) + ' km²', l: 'new built-up inside the flood zone',
-      n: pct(S.share_new_in_flood) + ' of all new built-up' },
-    { v: fmtE(S.exposure_ratio), l: 'global exposure ratio E',
-      n: '95% interval ' + f2(S.e_ci_low) + '–' + f2(S.e_ci_high) },
-    { v: fmtE(S.selection_ratio), l: 'global selection ratio S',
-      n: S.selection_ratio > 1 ? 'growth drawn toward flood-prone land' : 'growth not drawn to flood-prone land' },
-    { v: pct(S.cities_reliable_gt_1 / S.cities_reliable), l: 'of cities have E > 1',
-      n: S.cities_reliable_gt_1 + ' of ' + S.cities_reliable + ' cities with ≥ ' + MIN_BASE + ' km² in the flood zone in 1990 · ' +
-        (S.robust ? 'global E > 1 in every robustness check' : 'global E does NOT hold in every check') }
-  ];
+    { v: f0(S.n_cities), l: 'fast-growing cities studied', n: 'Each has 300,000+ people and at least doubled in size since 1990' },
+    { v: f0(S.new_built_in_flood_km2) + ' km²', l: 'of new building on flood-prone land',
+      n: 'About ' + pitches(S.new_built_in_flood_km2) + ' football pitches · ' + pct(S.share_new_in_flood) + ' of all new building' },
+    { v: (S.exposure_ratio >= 1 ? '+' : '−') + pct(Math.abs(S.exposure_ratio - 1)), l: 'bigger share of new building in the flood zone',
+      n: pct(S.share_new_in_flood) + ' of new building vs ' + pct(S.share_1990_in_flood) + ' of the 1990 city' + (S.robust ? '. This holds in every check we ran.' : '.') },
+    relShare != null ? { v: Math.round(relShare * 10) + ' in 10', l: 'cities are moving further into the flood zone',
+      n: S.cities_reliable_gt_1 + ' of ' + S.cities_reliable + ' cities that had a real flood-zone footprint in 1990' } : null,
+    hasPeople && S.pop_end_in_flood != null ? { v: fmtPop(S.pop_end_in_flood), l: 'people living on flood-prone land in 2020',
+      n: 'Up from ' + fmtPop(S.pop_start_in_flood) + ' in 1990, in these cities' } : null
+  ].filter(Boolean);
   document.getElementById('tiles').innerHTML = tiles.map(function (t) {
     return '<div class="tile"><div class="v">' + t.v + '</div><div class="l">' + t.l +
       '</div><div class="n">' + t.n + '</div></div>';
@@ -113,8 +128,10 @@
   var label = function (c) { return c.name + ', ' + (c.country || ''); };
   var dl = document.getElementById('city-list');
   dl.innerHTML = cities.map(function (c) { return '<option value="' + esc(label(c)) + '">'; }).join('');
-  document.getElementById('search').addEventListener('change', function (e) {
-    var q = e.target.value.trim().toLowerCase();
+  var finderMsg = document.getElementById('finder-msg');
+  function findCity(raw) {
+    var q = raw.trim().toLowerCase();
+    finderMsg.textContent = '';
     if (!q) return;
     var hit = cities.find(function (c) { return label(c).toLowerCase() === q; }) ||
       cities.find(function (c) { return c.name.toLowerCase().indexOf(q) === 0; }) ||
@@ -123,16 +140,24 @@
       if (state.region && hit.world_region !== state.region) { state.region = ''; regionSel.value = ''; renderAll(false); }
       if (state.fastOnly && !hit.fast) setFast(false);   // a slower-growing city: show all cities
       select(hit.city_id, true);
+      document.getElementById('map-h').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      finderMsg.textContent = 'We could not find "' + raw.trim() + '". This study covers cities with 300,000+ people; ' +
+        'try the nearest big city or another spelling.';
     }
+  }
+  document.getElementById('finder').addEventListener('submit', function (e) {
+    e.preventDefault(); findCity(document.getElementById('search').value);
   });
+  document.getElementById('search').addEventListener('change', function (e) { findCity(e.target.value); });
 
   // ---------------------------------------------------------------- tooltip
   var tip = document.getElementById('tip');
   function showTip(evt, c) {
     tip.innerHTML = '<b>' + esc(c.name) + '</b>' + esc(c.country || '') +
-      '<br>New built-up in flood zone: ' + f1(c.new_built_in_flood_km2) + ' km²' +
-      '<br>Share in flood zone: old ' + pct(c.share_1990_in_flood) + ', new ' + pct(c.share_new_in_flood) +
-      '<br>E ' + fmtE(c.exposure_ratio) + ' · S ' + fmtE(c.selection_ratio);
+      '<br>' + trend(c).text +
+      '<br>New building on flood-prone land: ' + f1(c.new_built_in_flood_km2) + ' km²' +
+      '<br>In the flood zone: ' + pct(c.share_1990_in_flood) + ' of the 1990 city, ' + pct(c.share_new_in_flood) + ' of new building';
     tip.hidden = false;
     var x = evt.clientX + 14, y = evt.clientY + 14;
     if (x + 270 > window.innerWidth) x = evt.clientX - 270;
@@ -192,13 +217,13 @@
   // Legend
   var legendSizes = [maxFlood / 10, maxFlood / 3, maxFlood].map(function (x) { return Math.max(1, Math.round(x / 10) * 10); });
   document.getElementById('map-legend').innerHTML =
-    '<div class="ramp"><span>Exposure ratio E:</span>' + BINS.map(function (b) {
-      return '<span title="E ' + b.label + '"><span class="sw" style="background:' + v(b.c) + '"></span> ' + b.label + '</span>';
-    }).join('') + '<span><span class="sw" style="background:' + v('--none') + ';opacity:.5"></span> E not reliable (under ' + MIN_BASE + ' km² in the flood zone in 1990)</span></div>' +
-    '<div class="ramp"><span>New km² in flood zone:</span>' + legendSizes.map(function (s) {
+    '<div class="ramp"><span>Colour, compared with the 1990 city:</span>' + BINS.map(function (b) {
+      return '<span title="Flood-risk trend (E) ' + b.label + '"><span class="sw" style="background:' + v(b.c) + '"></span> ' + b.plain + '</span>';
+    }).join('') + '<span><span class="sw" style="background:' + v('--none') + ';opacity:.5"></span> Too little to tell</span></div>' +
+    '<div class="ramp"><span>Circle size, new building on flood-prone land (km²):</span>' + legendSizes.map(function (s) {
       var d = 2 * rScale(s); return '<span><span class="dot" style="width:' + d + 'px;height:' + d + 'px"></span>' + f0(s) + '</span>';
     }).join('') + '</div>' +
-    '<div class="ramp">Blue: growing away from the flood zone · Red: growing into it</div>';
+    '';
 
   // ---------------------------------------------------------------- detail panel
   function verdict(c) {
@@ -223,8 +248,8 @@
     var c = byId[state.selected];
     if (!c) {
       var top = visible().slice(0, 5);
-      el.innerHTML = '<p class="empty">Click a city on the map, the chart or the table.</p>' +
-        '<p><b>Most new building in the flood zone' + (state.region ? ' · ' + esc(state.region) : '') + '</b></p>' +
+      el.innerHTML = '<p class="empty">Tap a circle on the map, or search for your city above.</p>' +
+        '<p><b>Most new building on flood-prone land' + (state.region ? ' · ' + esc(state.region) : '') + '</b></p>' +
         top.map(function (t) {
           return '<div class="row" style="cursor:pointer" data-id="' + esc(t.city_id) + '"><span>' + esc(t.name) +
             '</span><span>' + f0(t.new_built_in_flood_km2) + ' km²</span></div>';
@@ -236,24 +261,33 @@
     }
     var links = ['<a href="https://www.google.com/maps/@' + c.lat + ',' + c.lon + ',12z/data=!3m1!1e3" target="_blank" rel="noopener">Satellite view ↗</a>'];
     if (EE_APP_URL) links.unshift('<a href="' + EE_APP_URL + '#lat=' + c.lat + ';lon=' + c.lon + ';zoom=11" target="_blank" rel="noopener">Flood layers in Earth Engine ↗</a>');
+    var t = trend(c);
+    var people = c.pop_end_in_flood != null ?
+      '<p class="story">About <b>' + fmtPop(c.pop_end_in_flood) + ' people</b> lived on flood-prone land here in 2020' +
+        (c.pop_start_in_flood ? ', up from ' + fmtPop(c.pop_start_in_flood) + ' in 1990' : '') + '.</p>' : '';
     el.innerHTML =
       '<h3>' + esc(c.name) + '</h3>' +
-      '<div class="where">' + esc([c.region, c.country].filter(Boolean).join(', ')) + ' · rank ' + rankOf(c) + ' of ' + (state.fastOnly ? nFast : cities.length) +
-        (state.fastOnly ? ' fast-growing cities' : ' cities with 300k+') + '</div>' +
-      (c.fast ? '' : '<div class="note">Built-up grew ' + f2(c.growth_ratio) + '×, below the study\'s ' + MIN_G + '× filter, so this city is not in the headline numbers. Dense cities that grow by filling in, rather than spreading out, often fall here.</div>') +
-      '<div class="big">' + f1(c.new_built_in_flood_km2) + ' km²</div>' +
-      '<div class="sub" style="margin:0">new built-up inside the 100-year flood zone since 1990</div>' +
-      '<div class="verdict">' + verdict(c) + '</div>' +
-      '<div class="sharebars"><b style="font-size:12.5px">Share in the flood zone</b>' +
-        bar('1990 city', c.share_1990_in_flood, '') + bar('New growth', c.share_new_in_flood, 'new') +
+      '<div class="where">' + esc([c.region, c.country].filter(Boolean).join(', ')) + ' · number ' + rankOf(c) + ' of ' + (state.fastOnly ? nFast : cities.length) +
+        (state.fastOnly ? ' fast-growing cities' : ' cities') + '</div>' +
+      '<div class="badge ' + t.tone + '">' + t.text + '</div>' +
+      '<p class="story">Since 1990, ' + esc(c.name) + ' added <b>' + f0(c.new_built_km2) + ' km²</b> of new buildings. ' +
+        '<b>' + f1(c.new_built_in_flood_km2) + ' km²</b> of that, about ' + pitches(c.new_built_in_flood_km2) + ' football pitches, is on land a river is likely to flood.</p>' +
+      '<p class="story">' + pct(c.share_new_in_flood) + ' of the new building is in the flood zone, compared with ' +
+        pct(c.share_1990_in_flood) + ' of the city that stood in 1990.</p>' + people +
+      (c.fast ? '' : '<div class="note">This city grew less than ' + MIN_G + '× in size, so it is not in the headline numbers. Crowded cities often grow by filling in rather than spreading out.</div>') +
+      '<div class="sharebars"><b style="font-size:12.5px">How much is in the flood zone</b>' +
+        bar('1990 city', c.share_1990_in_flood, '') + bar('New building', c.share_new_in_flood, 'new') +
         bar('All city land', c.share_land_in_flood, 'land') + '</div>' +
-      (c.ts ? '<div style="margin-top:8px"><b style="font-size:12.5px">Built-up inside the flood zone, 1975–2025</b>' + sparkline(c) + '</div>' : '') +
+      (c.ts ? '<div style="margin-top:8px"><b style="font-size:12.5px">Buildings on flood-prone land, 1975–2025</b>' + sparkline(c) + '</div>' : '') +
       (timelapse.has && timelapse.has(c.city_id) ? '<button class="btn" id="watch" type="button" style="width:100%;margin:6px 0 8px">▶ Watch the time-lapse</button>' : '') +
+      '<details class="tech"><summary>Technical numbers</summary>' +
       '<div class="row"><span>Population 2020</span><span>' + fmtPop(c.pop2020) + '</span></div>' +
       '<div class="row"><span>Built-up 1990 → 2020</span><span>' + f0(c.built1990_km2) + ' → ' + f0(c.built2020_km2) + ' km²</span></div>' +
       '<div class="row"><span>Growth</span><span>' + f1(c.growth_ratio) + '×</span></div>' +
       '<div class="row"><span>Exposure ratio E</span><span>' + fmtE(c.exposure_ratio) + '</span></div>' +
       '<div class="row"><span>Selection ratio S</span><span>' + fmtE(c.selection_ratio) + '</span></div>' +
+      (c.pop_exposure_ratio != null ? '<div class="row"><span>People exposure ratio</span><span>' + fmtE(c.pop_exposure_ratio) + '</span></div>' : '') +
+      '<div class="verdict">' + verdict(c) + '</div></details>' +
       '<div class="links">' + links.join(' · ') + ' · <a href="#" id="clear-sel">Clear</a></div>';
     document.getElementById('clear-sel').addEventListener('click', function (e) { e.preventDefault(); select(null); });
     var w = document.getElementById('watch');
@@ -380,16 +414,15 @@
     { k: 'rank', h: '#', f: f0, get: function (c) { return rankOf(c); } },
     { k: 'name', h: 'City', f: esc },
     { k: 'country', h: 'Country', f: esc },
-    { k: 'pop2020', h: 'Population', f: fmtPop },
-    { k: 'growth_ratio', h: 'Growth', f: function (x) { return f1(x) + '×'; } },
-    { k: 'new_built_km2', h: 'New built-up km²', f: f0 },
-    { k: 'new_built_in_flood_km2', h: 'In flood zone km²', f: f1 },
-    { k: 'share_1990_in_flood', h: 's_old', f: pct },
-    { k: 'share_new_in_flood', h: 's_new', f: pct },
-    { k: 'exposure_ratio', h: 'E', f: function (x, d) { return x == null ? '<span class="sub">n/a</span>' :
+    { k: 'pop2020', h: 'People', f: fmtPop },
+    { k: 'growth_ratio', h: 'Grew', f: function (x) { return f1(x) + '×'; } },
+    { k: 'new_built_km2', h: 'New building km²', f: f0 },
+    { k: 'new_built_in_flood_km2', h: '…on flood-prone land km²', f: f1 },
+    { k: 'share_1990_in_flood', h: '1990 city in flood zone', f: pct },
+    { k: 'share_new_in_flood', h: 'New building in flood zone', f: pct },
+    { k: 'exposure_ratio', h: 'Flood-risk trend', f: function (x, d) { return x == null ? '<span class="sub">n/a</span>' :
       d && d.e_reliable === false ? '<span class="sub" title="Under ' + MIN_BASE + ' km² in the flood zone in 1990: E not reliable">' + f2(x) + ' †</span>' :
-      '<span class="chip" style="background:' + colorE(x) + ';color:' + (x > 0.95 && x < 1.25 ? v('--text-primary') : '#fff') + '">' + f2(x) + '</span>'; } },
-    { k: 'selection_ratio', h: 'S', f: function (x) { return x == null ? 'n/a' : f2(x); } }
+      '<span class="chip" title="' + esc(trend(d || {}).text) + '" style="background:' + colorE(x) + ';color:' + (x > 0.95 && x < 1.25 ? v('--text-primary') : '#fff') + '">' + f2(x) + '×</span>'; } }
   ];
   var table = d3.select('#table');
   var thead = table.append('thead').append('tr');
@@ -431,7 +464,8 @@
   document.getElementById('download').addEventListener('click', function () {
     var keys = ['rank', 'rank_all', 'fast', 'city_id', 'name', 'country', 'world_region', 'region', 'lat', 'lon', 'pop2020', 'built1990_km2',
       'built2020_km2', 'growth_ratio', 'new_built_km2', 'new_built_in_flood_km2', 'share_new_in_flood',
-      'share_1990_in_flood', 'share_land_in_flood', 'exposure_ratio', 'selection_ratio'];
+      'share_1990_in_flood', 'share_land_in_flood', 'exposure_ratio', 'selection_ratio'].concat(hasPeople ?
+      ['pop_start', 'pop_end', 'pop_start_in_flood', 'pop_end_in_flood', 'pop_exposure_ratio'] : []);
     var q = function (s) { s = s == null ? '' : String(s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
     var csv = keys.join(',') + '\n' + sorted().map(function (c) { return keys.map(function (k) { return q(c[k]); }).join(','); }).join('\n');
     var a = document.createElement('a');

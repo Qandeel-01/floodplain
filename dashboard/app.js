@@ -173,12 +173,32 @@
   L.tileLayer(canvas + 'Base/MapServer/tile/{z}/{y}/{x}', {
     attribution: 'Basemap &copy; Esri, HERE, Garmin, &copy; OpenStreetMap contributors', maxZoom: 16
   }).addTo(map);
+  // Water and flood layers sit between the basemap and the city circles.
+  map.createPane('water'); map.getPane('water').style.zIndex = 350; map.getPane('water').style.pointerEvents = 'none';
+  // The same flood map the study uses: GloFAS 100-year river flood extent, live from the
+  // Copernicus GloFAS map server (public WMS, no key). Darker blue = permanent lakes and rivers.
+  var floodZone = L.tileLayer.wms('https://ows.globalfloods.eu/glofas-ows/ows.py', {
+    layers: 'FloodHazard100y', format: 'image/png', transparent: true, version: '1.1.1',
+    pane: 'water', opacity: 0.75, maxZoom: 16,
+    attribution: 'Flood zone &copy; European Union, Copernicus Emergency Management Service (GloFAS)'
+  }).addTo(map);
+  // JRC Global Surface Water: how often each 30 m pixel was water, 1984–2021 (public tiles).
+  var water = L.tileLayer('https://storage.googleapis.com/global-surface-water/tiles2021/occurrence/{z}/{x}/{y}.png', {
+    pane: 'water', maxNativeZoom: 13, maxZoom: 16, opacity: 0.9,
+    attribution: 'Surface water &copy; EC JRC / Google'
+  });
+  // Place names only once zoomed in: at world scale they are country names and crowd out the water.
   map.createPane('labels'); map.getPane('labels').style.zIndex = 650; map.getPane('labels').style.pointerEvents = 'none';
-  L.tileLayer(canvas + 'Reference/MapServer/tile/{z}/{y}/{x}', { pane: 'labels', maxZoom: 16 }).addTo(map);
+  var labels = L.tileLayer(canvas + 'Reference/MapServer/tile/{z}/{y}/{x}', { pane: 'labels', minZoom: 5, maxZoom: 16 }).addTo(map);
   var sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
     attribution: 'Imagery &copy; Esri', maxZoom: 18
   });
-  L.control.layers(null, { 'Satellite imagery': sat }, { position: 'topright' }).addTo(map);
+  L.control.layers(null, {
+    'Flood-prone land (100-year river flood)': floodZone,
+    'Rivers and lakes (satellite, 1984–2021)': water,
+    'Place names (when zoomed in)': labels,
+    'Satellite imagery': sat
+  }, { position: 'topright' }).addTo(map);
 
   var maxFlood = d3.max(cities, function (c) { return c.new_built_in_flood_km2; }) || 1;
   var rScale = d3.scaleSqrt().domain([0, maxFlood]).range([3, 24]);
@@ -223,7 +243,10 @@
     '<div class="ramp"><span>Circle size, new building on flood-prone land (km²):</span>' + legendSizes.map(function (s) {
       var d = 2 * rScale(s); return '<span><span class="dot" style="width:' + d + 'px;height:' + d + 'px"></span>' + f0(s) + '</span>';
     }).join('') + '</div>' +
-    '';
+    '<div class="ramp"><span>Map layers (switch them in the corner of the map):</span>' +
+      '<span><span class="sw" style="background:linear-gradient(90deg,#b8dbff,#9accff,#6799ff,#3366ff)"></span> Flood-prone land, shallow → deep: ' +
+        'a big river flood (1% chance each year) covers it</span>' +
+      '<span><span class="sw" style="background:#3338ff"></span> Permanent rivers and lakes</span></div>';
 
   // ---------------------------------------------------------------- detail panel
   function verdict(c) {

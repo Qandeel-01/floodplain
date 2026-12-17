@@ -442,6 +442,23 @@ The visual audit page is `dashboard/audit/index.html`: Sentinel-2 imagery beside
 new built-up layers for 30 cities drawn at random by region (seed 42). Mark each Pass, Fail or
 Unsure; the page tracks the pass rate against the plan's 80% target and downloads the sheet as CSV.
 
+### Earth Engine App (deliverable 3)
+
+`gee/app.js` shows the real 100 m layers: the flood zone and built-up area for any year 1975–2025
+(slider and play), every city coloured by E, click or search a city for its numbers and its
+1975–2025 chart, and the top 10. It reads the city table from an Earth Engine asset:
+
+```bash
+python gee/upload_cities.py        # after analysis/build.py; writes projects/<project>/assets/floodplain_cities
+```
+
+To publish: paste `gee/app.js` into the Code Editor, **Run** to preview, then **Apps → New App**.
+Then set `EE_APP_URL` in `dashboard/app.js` so each city panel links into the app.
+
+### Report
+
+Draft: [docs/report.md](docs/report.md). The visual audit result is still to be added.
+
 ### Viewing the dashboard
 
 Open `dashboard/index.html` in a browser, or serve the folder:

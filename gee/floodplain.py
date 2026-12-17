@@ -48,6 +48,47 @@ KM2 = 1e6
 GHSL = "JRC/GHSL/P2023A/"
 
 
+AQUEDUCT = "WRI/Aqueduct_Flood_Hazard_Maps/V2"
+
+
+def flood_zone(cfg):
+    """1 where the chosen flood map has depth > min_depth, else 0 (unmasked everywhere).
+
+    v2_1        GloFAS v2.1 river flood (main run)
+    v1          GloFAS v1 river flood (deprecated by Google; robustness check)
+    aq_river    WRI Aqueduct river flood, historical baseline (WATCH, 1980), ~1 km
+    v2_1_coast  GloFAS v2.1 river OR Aqueduct coastal (historical, no subsidence)
+    aq_both     Aqueduct river OR Aqueduct coastal
+    """
+    def flag(depth):
+        return ee.Image(0).where(depth.gt(cfg.min_depth), 1)
+
+    def glofas(version):
+        if version == "v1":
+            return flag(ee.ImageCollection("JRC/CEMS_GLOFAS/FloodHazard/v1")
+                        .filter(ee.Filter.eq("return_period", cfg.return_period)).select("depth").mosaic())
+        return flag(ee.ImageCollection("JRC/CEMS_GLOFAS/FloodHazard/" + version)
+                    .select(f"RP{cfg.return_period}_depth").mosaic())
+
+    def aqueduct(kind):
+        ic = (ee.ImageCollection(AQUEDUCT).filter(ee.Filter.eq("climatescenario", "historical"))
+              .filter(ee.Filter.eq("returnperiod", cfg.return_period)).filter(ee.Filter.eq("floodtype", kind)))
+        if kind == "inuncoast":
+            ic = ic.filter(ee.Filter.eq("year", 2010)).filter(ee.Filter.eq("subsidence", "nosub"))
+        return flag(ee.Image(ic.first()).select("inundation_depth"))
+
+    v = cfg.flood_version
+    if v in ("v2_1", "v1"):
+        return glofas(v)
+    if v == "aq_river":
+        return aqueduct("inunriver")
+    if v == "v2_1_coast":
+        return glofas("v2_1").max(aqueduct("inuncoast"))
+    if v == "aq_both":
+        return aqueduct("inunriver").max(aqueduct("inuncoast"))
+    raise ValueError(v)
+
+
 def build(cfg, test):
     """Returns (cities FeatureCollection, summary FeatureCollection, layers dict)."""
     b_start = ee.Image(GHSL + f"GHS_BUILT_S/{cfg.year_start}").select("built_surface")
@@ -55,16 +96,8 @@ def build(cfg, test):
     pop2020 = ee.Image(GHSL + "GHS_POP/2020").select("population_count")
     proj = b_end.projection()
 
-    # GloFAS river flood hazard. v2_1 is current (one image per tile, a band per return period);
-    # v1 (one image per return period) is deprecated by Google but kept as a robustness check.
-    # The flood flag is painted onto a constant image so it has no partial masks.
-    if cfg.flood_version == "v1":
-        depth = (ee.ImageCollection("JRC/CEMS_GLOFAS/FloodHazard/v1")
-                 .filter(ee.Filter.eq("return_period", cfg.return_period)).select("depth").mosaic())
-    else:
-        depth = (ee.ImageCollection("JRC/CEMS_GLOFAS/FloodHazard/" + cfg.flood_version)
-                 .select(f"RP{cfg.return_period}_depth").mosaic())
-    flood = ee.Image(0).where(depth.gt(cfg.min_depth), 1).rename("flood")
+    # Flood zone from the chosen map (see flood_zone); painted onto a constant image, no partial masks.
+    flood = flood_zone(cfg).rename("flood")
 
     new_built = b_end.subtract(b_start).max(0)
     cell = ee.Image.pixelArea()
@@ -91,7 +124,9 @@ def build(cfg, test):
     smod = ee.Image(GHSL + f"GHS_SMOD_V2-0/{cfg.year_end}").select("smod_code")
     region = pts.geometry().buffer(150000).bounds() if test else world
     centres = (ee.FeatureCollection(cfg.ucdb_asset) if cfg.ucdb_asset else
-               smod.eq(30).selfMask().reduceToVectors(
+               # "centre": urban centres (class 30), as in the GHS-UCDB. "cluster": also the
+               # suburbs and peri-urban rings around them (classes 21-30), a wider outline.
+               (smod.eq(30) if cfg.outline == "centre" else smod.gte(21)).selfMask().reduceToVectors(
                    geometry=region, crs=smod.projection(), scale=1000, geometryType="polygon",
                    eightConnected=False, labelProperty="uc", maxPixels=1e10))
     if test:
@@ -157,7 +192,7 @@ def build(cfg, test):
     s_land = tot["land_in_flood_km2"].divide(tot["land_km2"])
     summary = ee.FeatureCollection([ee.Feature(None, {
         "variant": cfg.variant, "year_start": cfg.year_start, "year_end": cfg.year_end,
-        "return_period": cfg.return_period, "flood_version": cfg.flood_version, "min_depth_m": cfg.min_depth, "min_growth": cfg.min_growth,
+        "return_period": cfg.return_period, "flood_version": cfg.flood_version, "outline": cfg.outline, "min_depth_m": cfg.min_depth, "min_growth": cfg.min_growth,
         "perm_water": cfg.perm_water, "n_cities": main.size(), "n_cities_300k": cities.size(),
         "new_built_km2": tot["new_built_km2"], "new_built_in_flood_km2": tot["new_built_in_flood_km2"],
         "share_new_in_flood": s_new, "share_1990_in_flood": s_old, "share_land_in_flood": s_land,
@@ -297,8 +332,10 @@ def main():
     ap.add_argument("--perm-water", type=int, default=90)
     ap.add_argument("--return-period", type=int, default=100)
     ap.add_argument("--min-depth", type=float, default=0)
-    ap.add_argument("--flood-version", default="v2_1", choices=["v2_1", "v1"])
+    ap.add_argument("--flood-version", default="v2_1", choices=["v2_1", "v1", "aq_river", "v2_1_coast", "aq_both"])
     ap.add_argument("--ucdb-asset", default=None)
+    ap.add_argument("--outline", default="centre", choices=["centre", "cluster"],
+                    help="city outline: urban centre (default) or urban cluster incl. suburbs")
     ap.add_argument("--drive-folder", default="floodplain")
     ap.add_argument("--tile-scale", type=int, default=4)
     cfg = ap.parse_args()

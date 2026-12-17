@@ -202,6 +202,9 @@ seeking out flood land; they are spreading across floodplains they already sit o
 |---|---|---|---|
 | Main run (RP100, GloFAS v2.1, >0 m, 1990–2020, SMOD, ≥2×) | 680 | 1.45 | 1.33–1.61 |
 | Flood map: GloFAS v1 | 680 | 1.44 | 1.33–1.61 |
+| Flood map: WRI Aqueduct river (~1 km) | 680 | 1.28 | 1.11–1.44 |
+| Flood map: GloFAS river + Aqueduct coastal | 680 | 1.44 | 1.33–1.59 |
+| Flood map: Aqueduct river + coastal | 680 | 1.28 | 1.14–1.42 |
 | Return period RP10 | 680 | 1.79 | 1.66–1.95 |
 | Return period RP500 | 680 | 1.35 | 1.25–1.47 |
 | Depth cut-off > 0.5 m | 680 | 1.55 | 1.41–1.72 |
@@ -210,8 +213,12 @@ seeking out flood land; they are spreading across floodplains they already sit o
 | Growth filter ≥ 1.5× | 1217 | 1.68 | 1.54–1.83 |
 | All 300k+ cities (no growth filter) | 1813 | 1.73 | 1.54–1.95 |
 
-Time-window checks keep the same cities (those that doubled 1990–2020). Still to run: the WRI
-Aqueduct flood map and GHS-UCDB outlines, which need assets uploaded to Earth Engine.
+Time-window checks keep the same cities (those that doubled 1990–2020). The Aqueduct maps are read
+straight from the Earth Engine catalogue (`WRI/Aqueduct_Flood_Hazard_Maps/V2`, historical baseline,
+coastal without subsidence), so no upload is needed. Aqueduct's coarser (~1 km) river map puts less
+of the new growth in the flood zone (19% vs 33%) and gives a lower E, but its interval stays above 1.
+Adding coastal flooding to GloFAS barely moves E (1.44), so the result is not driven by missing
+delta floods. City-outline check: see `cluster` below.
 
 **Top 10 by new built-up in the flood zone**
 
@@ -389,8 +396,9 @@ python gee/floodplain.py --fetch                      # download finished CSVs i
 python analysis/build.py                              # checks, interval, dashboard data
 ```
 
-Options: `--year-start`, `--year-end`, `--min-depth`, `--flood-version v1`, `--perm-water`,
-`--min-growth`, `--min-pop`, `--ucdb-asset`, `--tile-scale`, `--project`.
+Options: `--year-start`, `--year-end`, `--min-depth`, `--flood-version` (`v2_1`, `v1`, `aq_river`,
+`v2_1_coast`, `aq_both`), `--outline` (`centre`, `cluster`), `--perm-water`, `--min-growth`,
+`--min-pop`, `--ucdb-asset`, `--tile-scale`, `--project`.
 
 ### Week 1: test cities (Code Editor)
 
@@ -411,9 +419,10 @@ Options: `--year-start`, `--year-end`, `--min-depth`, `--flood-version v1`, `--p
    | RP10 / RP500 | `returnPeriod: 10` / `500` | `rp10` / `rp500` |
    | Depth > 0.5 m | `minDepth: 0.5` | `depth05` |
    | 2000–2020 / 2020–2025 | `yearStart: 2000` / `yearStart: 2020, yearEnd: 2025` | `w2000` / `w2025` |
-   | GHS-UCDB outlines | `ucdbAsset: '<your asset>'` | `ucdb` |
+   | Wider city outlines (incl. suburbs) | `outline: 'cluster'` | `cluster` |
+   | GHS-UCDB outlines (optional) | `ucdbAsset: '<your asset>'` | `ucdb` |
    | Growth ≥ 1.5× / all 300k+ | no rerun: the main export holds every 300k+ city and `build.py` filters it | (automatic) |
-   | Aqueduct flood map | needs an uploaded Aqueduct asset in place of GloFAS | `aqueduct` |
+   | Aqueduct river / GloFAS + coastal / Aqueduct both | `floodVersion: 'aq_river'` / `'v2_1_coast'` / `'aq_both'` | `aq_river` / `coast` / `aq_both` |
 
    Other settings: `minPop2020` (300000), `driveFolder`, `tileScale` (raise to 8 or 16 if out of memory).
 

@@ -47,7 +47,8 @@ var CFG = {
   permWater: 90,        // % of 1984–2021 observations with water = permanent water, left out of land
   returnPeriod: 100,    // GloFAS return period: 10, 20, 50, 100, 200 or 500
   minDepth: 0,          // flood if depth > this (m). 0.5 for the depth cut-off check
-  floodVersion: 'v2_1', // GloFAS flood map: 'v2_1' (current) or 'v1' (deprecated, flood-map check)
+  floodVersion: 'v2_1', // 'v2_1' (main), 'v1', 'aq_river', 'v2_1_coast', 'aq_both' (see FLOOD_MAPS)
+  outline: 'centre',    // 'centre' = urban centres (main); 'cluster' = incl. suburbs (outline check)
   ucdbAsset: null,      // e.g. 'projects/your-project/assets/GHS_UCDB'; null = derive from SMOD
   driveFolder: 'floodplain',
   tileScale: 4          // raise to 8 or 16 if the export runs out of memory
@@ -63,13 +64,40 @@ var bEnd = ee.Image(GHSL + 'GHS_BUILT_S/' + CFG.yearEnd).select('built_surface')
 var pop2020 = ee.Image(GHSL + 'GHS_POP/2020').select('population_count');
 var ghslProj = bEnd.projection();  // Mollweide, 100 m
 
-// The flood flag is painted onto a constant image so it can never carry partial masks.
-var depth = CFG.floodVersion === 'v1'
-  ? ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/v1')
-      .filter(ee.Filter.eq('return_period', CFG.returnPeriod)).select('depth').mosaic()
-  : ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/' + CFG.floodVersion)
-      .select('RP' + CFG.returnPeriod + '_depth').mosaic();
-var flood = ee.Image(0).where(depth.gt(CFG.minDepth), 1).rename('flood');
+// Flood zone from the chosen map (same options as floodplain.py --flood-version):
+//   v2_1        GloFAS v2.1 river flood (main run)
+//   v1          GloFAS v1 river flood (deprecated by Google; robustness check)
+//   aq_river    WRI Aqueduct river flood, historical baseline, ~1 km
+//   v2_1_coast  GloFAS v2.1 river OR Aqueduct coastal (historical, no subsidence)
+//   aq_both     Aqueduct river OR Aqueduct coastal
+// Each flag is painted onto a constant image so it can never carry partial masks.
+function floodFlag(depth) { return ee.Image(0).where(depth.gt(CFG.minDepth), 1); }
+function glofas(version) {
+  if (version === 'v1') {
+    return floodFlag(ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/v1')
+      .filter(ee.Filter.eq('return_period', CFG.returnPeriod)).select('depth').mosaic());
+  }
+  return floodFlag(ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/' + version)
+    .select('RP' + CFG.returnPeriod + '_depth').mosaic());
+}
+function aqueduct(kind) {
+  var ic = ee.ImageCollection('WRI/Aqueduct_Flood_Hazard_Maps/V2')
+    .filter(ee.Filter.eq('climatescenario', 'historical'))
+    .filter(ee.Filter.eq('returnperiod', CFG.returnPeriod))
+    .filter(ee.Filter.eq('floodtype', kind));
+  if (kind === 'inuncoast') {
+    ic = ic.filter(ee.Filter.eq('year', 2010)).filter(ee.Filter.eq('subsidence', 'nosub'));
+  }
+  return floodFlag(ee.Image(ic.first()).select('inundation_depth'));
+}
+var FLOOD_MAPS = {
+  v2_1: function () { return glofas('v2_1'); },
+  v1: function () { return glofas('v1'); },
+  aq_river: function () { return aqueduct('inunriver'); },
+  v2_1_coast: function () { return glofas('v2_1').max(aqueduct('inuncoast')); },
+  aq_both: function () { return aqueduct('inunriver').max(aqueduct('inuncoast')); }
+};
+var flood = FLOOD_MAPS[CFG.floodVersion]().rename('flood');
 
 // Gross new built-up: only cells that gained built surface.
 var newBuilt = bEnd.subtract(bStart).max(0);
@@ -112,7 +140,10 @@ var testPoints = ee.FeatureCollection(CFG.testCities.map(function (c) {
 
 function centresFromSMOD(region) {
   var smod = ee.Image(GHSL + 'GHS_SMOD_V2-0/' + CFG.yearEnd).select('smod_code');
-  return smod.eq(30).selfMask().reduceToVectors({
+  // 'centre': urban centres (class 30), as in the GHS-UCDB. 'cluster': also the
+  // suburbs and peri-urban rings around them (classes 21-30), a wider outline.
+  var urban = CFG.outline === 'cluster' ? smod.gte(21) : smod.eq(30);
+  return urban.selfMask().reduceToVectors({
     geometry: region,
     crs: smod.projection(),
     scale: 1000,
@@ -246,6 +277,7 @@ var summary = ee.FeatureCollection([ee.Feature(null, {
   year_end: CFG.yearEnd,
   return_period: CFG.returnPeriod,
   flood_version: CFG.floodVersion,
+  outline: CFG.outline,
   perm_water: CFG.permWater,
   min_depth_m: CFG.minDepth,
   min_growth: CFG.minGrowth,

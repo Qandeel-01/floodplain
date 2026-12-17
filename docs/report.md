@@ -24,7 +24,7 @@ satellite data in Google Earth Engine, and the code reruns end to end.
   zone; 33.2% of the new growth did.
 - **The finding holds under every robustness check.** E stays above 1, with its whole interval
   above 1, for 10-, 100- and 500-year floods, a 0.5 m depth cut-off, an older version of the flood
-  map, the 2000–2020 and 2020–2025 windows, and looser growth filters (E 1.28 to 1.79).
+  map, a second flood model (WRI Aqueduct, river and coastal), the 2000–2020 and 2020–2025 windows, and looser growth filters (E 1.28 to 1.79).
 - **Cities are spreading over floodplains, not seeking them out.** New buildings land in the flood
   zone about as often as the cities' land would give at random (selection ratio S = 0.99). The
   exposure rises because the land around these cities that is left to build on is flood-prone.
@@ -200,6 +200,9 @@ Each check reruns the analysis with one setting changed.
 |---|---|---|---|
 | **Main run** (RP100, GloFAS v2.1, > 0 m, 1990–2020, SMOD, ≥ 2×) | 680 | **1.45** | 1.33–1.61 |
 | Flood map GloFAS v1 | 680 | 1.44 | 1.33–1.61 |
+| Flood map WRI Aqueduct river (~1 km) | 680 | 1.28 | 1.11–1.44 |
+| Flood map GloFAS river + Aqueduct coastal | 680 | 1.44 | 1.33–1.59 |
+| Flood map Aqueduct river + coastal | 680 | 1.28 | 1.14–1.42 |
 | Return period RP10 | 680 | 1.79 | 1.66–1.95 |
 | Return period RP500 | 680 | 1.35 | 1.25–1.47 |
 | Depth cut-off > 0.5 m | 680 | 1.55 | 1.41–1.72 |
@@ -208,9 +211,11 @@ Each check reruns the analysis with one setting changed.
 | Growth filter ≥ 1.5× | 1,217 | 1.68 | 1.54–1.83 |
 | All 300k+ cities | 1,813 | 1.73 | 1.54–1.95 |
 
-**The finding is robust**: global E is above 1 in every check, and so is every interval. Two
-checks in the plan are not yet run: the WRI Aqueduct flood map and GHS-UCDB city outlines, both of
-which need data uploaded to Earth Engine.
+**The finding is robust**: global E is above 1 in every check, and so is every interval. A
+second, independent flood model (WRI Aqueduct, ~1 km) gives a lower E of 1.28, still clearly above 1;
+it is coarser and maps less of these cities as flood-prone (19% of new growth vs 33%). Adding
+Aqueduct's coastal flooding to GloFAS leaves E almost unchanged (1.44), so leaving out coastal
+floods in the main run does not drive the result.
 
 The pattern across checks is also informative. Frequent floods (RP10) give the highest E, so new
 growth is especially concentrated on the most often flooded land. The 0.5 m cut-off raises E, so

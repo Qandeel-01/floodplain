@@ -19,6 +19,11 @@ Usage (from the repo root):
     python gee/floodplain.py --fetch                    download finished exports from Drive
                                                         into outputs/
 
+Wide outlines ("cluster") run out of memory in one pass, so they run in two steps:
+    python gee/floodplain.py --outlines --outline cluster          save 300k+ outlines as an asset
+    python gee/floodplain.py --export --variant cluster --outline cluster --tile-scale 16 \
+        --ucdb-asset projects/ee-qandeelf2003/assets/floodplain_outlines_cluster
+
 Settings default to the plan's main run; each robustness variant changes one of them.
 """
 
@@ -42,7 +47,10 @@ COLS = ["city_id", "name", "country", "world_region", "region", "lat", "lon", "p
         "built1990_km2", "built2020_km2", "growth_ratio", "new_built_km2", "new_built_in_flood_km2",
         "built1990_in_flood_km2", "land_km2", "land_in_flood_km2", "water_km2", "total_km2",
         "share_new_in_flood", "share_1990_in_flood", "share_land_in_flood",
-        "exposure_ratio", "selection_ratio", "passes_filter"]
+        "exposure_ratio", "selection_ratio", "passes_filter",
+        # People (GHS-POP) at the start and end year, in the city and in the flood zone.
+        "pop_start", "pop_end", "pop_start_in_flood", "pop_end_in_flood",
+        "share_pop_start_in_flood", "share_pop_end_in_flood", "pop_exposure_ratio"]
 
 KM2 = 1e6
 GHSL = "JRC/GHSL/P2023A/"
@@ -89,11 +97,66 @@ def flood_zone(cfg):
     raise ValueError(v)
 
 
+def outlines(cfg, region):
+    """City outlines from GHS-SMOD at the end year: polygons of touching 1 km cells.
+
+    "centre": urban centres (class 30), as in the GHS-UCDB. "cluster": also the suburbs and
+    peri-urban rings around them (classes 21-30), a wider outline.
+    """
+    smod = ee.Image(GHSL + f"GHS_SMOD_V2-0/{cfg.year_end}").select("smod_code")
+    urban = smod.eq(30) if cfg.outline == "centre" else smod.gte(21)
+    return urban.selfMask().reduceToVectors(
+        geometry=region, crs=smod.projection(), scale=1000, geometryType="polygon",
+        eightConnected=False, labelProperty="uc", maxPixels=1e10)
+
+
+def outlines_asset_id(cfg):
+    return f"projects/{cfg.project}/assets/floodplain_outlines_{cfg.outline}"
+
+
+def run_outlines(cfg, region=None, dry=False):
+    """Step 1 of a two-step run: save the outlines of (roughly) 300k+ cities as a table asset.
+
+    The global "cluster" run fails in one pass ("User memory limit exceeded"): there are many
+    more cluster polygons than centres. Summing 100 m population over all of them also failed,
+    so here people are summed on the 1 km SMOD grid in the same pass that draws the polygons
+    (reduceToVectors with a sum band). Polygons under 90% of min_pop are dropped; step 2 applies
+    the exact 100 m filter. Step 2:
+        --export --variant cluster --outline cluster --ucdb-asset <this asset> --tile-scale 16
+    """
+    region = region or ee.Geometry.BBox(-180, -60, 180, 78)
+    smod = ee.Image(GHSL + f"GHS_SMOD_V2-0/{cfg.year_end}").select("smod_code")
+    urban = smod.eq(30) if cfg.outline == "centre" else smod.gte(21)
+    pop_1km = (ee.Image(GHSL + "GHS_POP/2020").select("population_count")
+               .reduceResolution(reducer=ee.Reducer.sum().unweighted(), maxPixels=1024)
+               .reproject(smod.projection()))
+    polys = ee.Image.cat([urban.selfMask().rename("uc"), pop_1km.updateMask(urban).rename("pop")]).reduceToVectors(
+        geometry=region, crs=smod.projection(), scale=1000, geometryType="polygon",
+        eightConnected=False, labelProperty="uc", reducer=ee.Reducer.sum(), maxPixels=1e10,
+        tileScale=cfg.tile_scale)
+    keep = polys.filter(ee.Filter.gte("sum", 0.9 * cfg.min_pop)).map(
+        lambda f: ee.Feature(f.geometry(), {"pop2020_1km": f.get("sum")}))
+    if dry:
+        return keep
+    asset = outlines_asset_id(cfg)
+    try:
+        ee.data.deleteAsset(asset)
+        print("replaced existing", asset)
+    except Exception:
+        pass
+    t = ee.batch.Export.table.toAsset(collection=keep, description="floodplain_outlines_" + cfg.outline,
+                                      assetId=asset)
+    t.start()
+    print("started", t.config["description"], t.id, "->", asset)
+
+
 def build(cfg, test):
     """Returns (cities FeatureCollection, summary FeatureCollection, layers dict)."""
     b_start = ee.Image(GHSL + f"GHS_BUILT_S/{cfg.year_start}").select("built_surface")
     b_end = ee.Image(GHSL + f"GHS_BUILT_S/{cfg.year_end}").select("built_surface")
     pop2020 = ee.Image(GHSL + "GHS_POP/2020").select("population_count")
+    p_start = ee.Image(GHSL + f"GHS_POP/{cfg.year_start}").select("population_count")
+    p_end = ee.Image(GHSL + f"GHS_POP/{cfg.year_end}").select("population_count")
     proj = b_end.projection()
 
     # Flood zone from the chosen map (see flood_zone); painted onto a constant image, no partial masks.
@@ -116,19 +179,16 @@ def build(cfg, test):
         new_built.multiply(flood).rename("newBuiltFlood"), b_start.multiply(flood).rename("built1990Flood"),
         land.rename("area"), land.multiply(flood).rename("areaFlood"),
         cell.multiply(water).rename("water"), cell.rename("total"), pop2020.rename("pop2020"),
+        p_start.rename("popStart"), p_end.rename("popEnd"),
+        p_start.multiply(flood).rename("popStartFlood"), p_end.multiply(flood).rename("popEndFlood"),
     ])
 
     world = ee.Geometry.BBox(-180, -60, 180, 78)
     pts = ee.FeatureCollection([ee.Feature(ee.Geometry.Point([lon, lat]), {"name": n})
                                 for n, lon, lat in TEST_CITIES])
-    smod = ee.Image(GHSL + f"GHS_SMOD_V2-0/{cfg.year_end}").select("smod_code")
     region = pts.geometry().buffer(150000).bounds() if test else world
-    centres = (ee.FeatureCollection(cfg.ucdb_asset) if cfg.ucdb_asset else
-               # "centre": urban centres (class 30), as in the GHS-UCDB. "cluster": also the
-               # suburbs and peri-urban rings around them (classes 21-30), a wider outline.
-               (smod.eq(30) if cfg.outline == "centre" else smod.gte(21)).selfMask().reduceToVectors(
-                   geometry=region, crs=smod.projection(), scale=1000, geometryType="polygon",
-                   eightConnected=False, labelProperty="uc", maxPixels=1e10))
+    centres = (ee.FeatureCollection(cfg.ucdb_asset).filterBounds(region) if cfg.ucdb_asset
+               else outlines(cfg, region))
     if test:
         centres = (ee.Join.saveFirst("pt")
                    .apply(centres, pts, ee.Filter.intersects(leftField=".geo", rightField=".geo"))
@@ -152,6 +212,9 @@ def build(cfg, test):
         lon, lat = ee.Number(c.coordinates().get(0)), ee.Number(c.coordinates().get(1))
         growth = b20.divide(b90)
         pop = f.getNumber("pop2020").round()
+        ps, pe = f.getNumber("popStart"), f.getNumber("popEnd")
+        psf, pef = f.getNumber("popStartFlood"), f.getNumber("popEndFlood")
+        sp_start, sp_end = ratio(psf, ps), ratio(pef, pe)
         return ee.Feature(c, {
             "city_id": ee.String("uc_").cat(lat.format("%.3f")).cat("_").cat(lon.format("%.3f")),
             "name": f.get("name"), "pop2020": pop,
@@ -164,6 +227,11 @@ def build(cfg, test):
             "exposure_ratio": ee.Algorithms.If(or_zero(s_old).gt(0), or_zero(s_new).divide(s_old), None),
             "selection_ratio": ee.Algorithms.If(or_zero(s_land).gt(0), or_zero(s_new).divide(s_land), None),
             "passes_filter": pop.gte(cfg.min_pop).And(growth.gte(cfg.min_growth)),
+            "pop_start": ps.round(), "pop_end": pe.round(),
+            "pop_start_in_flood": psf.round(), "pop_end_in_flood": pef.round(),
+            "share_pop_start_in_flood": sp_start, "share_pop_end_in_flood": sp_end,
+            "pop_exposure_ratio": ee.Algorithms.If(or_zero(sp_start).gt(0),
+                                                   or_zero(sp_end).divide(sp_start), None),
             "lon": lon, "lat": lat,
         })
 
@@ -186,7 +254,8 @@ def build(cfg, test):
     main = cities.filter(ee.Filter.eq("passes_filter", 1))
     tot = {k: ee.Number(main.aggregate_sum(k)) for k in
            ["new_built_km2", "new_built_in_flood_km2", "built1990_km2", "built1990_in_flood_km2",
-            "land_km2", "land_in_flood_km2"]}
+            "land_km2", "land_in_flood_km2", "pop_start", "pop_end", "pop_start_in_flood",
+            "pop_end_in_flood"]}
     s_new = tot["new_built_in_flood_km2"].divide(tot["new_built_km2"])
     s_old = tot["built1990_in_flood_km2"].divide(tot["built1990_km2"])
     s_land = tot["land_in_flood_km2"].divide(tot["land_km2"])
@@ -198,6 +267,10 @@ def build(cfg, test):
         "share_new_in_flood": s_new, "share_1990_in_flood": s_old, "share_land_in_flood": s_land,
         "exposure_ratio": s_new.divide(s_old), "selection_ratio": s_new.divide(s_land),
         "cities_exposure_gt_1": main.filter(ee.Filter.gt("exposure_ratio", 1)).size(),
+        "pop_start": tot["pop_start"], "pop_end": tot["pop_end"],
+        "pop_start_in_flood": tot["pop_start_in_flood"], "pop_end_in_flood": tot["pop_end_in_flood"],
+        "pop_exposure_ratio": tot["pop_end_in_flood"].divide(tot["pop_end"])
+                              .divide(tot["pop_start_in_flood"].divide(tot["pop_start"])),
     })])
     return cities, summary, {"flood": flood, "water": water, "new_built": new_built}
 
@@ -323,6 +396,8 @@ def main():
     ap.add_argument("--status", action="store_true")
     ap.add_argument("--fetch", action="store_true")
     ap.add_argument("--timeseries", action="store_true", help="built-up per GHSL epoch 1975-2025 (time-lapse)")
+    ap.add_argument("--outlines", action="store_true",
+                    help="step 1 of a two-step run: save 300k+ city outlines (--outline) as a table asset")
     ap.add_argument("--project", default=PROJECT)
     ap.add_argument("--variant", default="main")
     ap.add_argument("--year-start", type=int, default=1990)
@@ -343,6 +418,9 @@ def main():
     if cfg.timeseries:
         run_timeseries(cfg)
         return
+    if cfg.outlines:
+        run_outlines(cfg)
+        return
     if cfg.test:
         run_test(cfg)
     if cfg.export:
@@ -351,7 +429,7 @@ def main():
         status()
     if cfg.fetch:
         fetch(cfg.drive_folder)
-    if not (cfg.test or cfg.export or cfg.status or cfg.fetch):
+    if not (cfg.test or cfg.export or cfg.status or cfg.fetch or cfg.outlines):
         ap.print_help()
 
 

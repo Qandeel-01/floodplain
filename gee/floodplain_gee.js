@@ -49,6 +49,9 @@ var CFG = {
   minDepth: 0,          // flood if depth > this (m). 0.5 for the depth cut-off check
   floodVersion: 'v2_1', // 'v2_1' (main), 'v1', 'aq_river', 'v2_1_coast', 'aq_both' (see FLOOD_MAPS)
   outline: 'centre',    // 'centre' = urban centres (main); 'cluster' = incl. suburbs (outline check)
+                        // The global 'cluster' run is too big for one pass: make the outlines
+                        // first (python gee/floodplain.py --outlines --outline cluster) and set
+                        // ucdbAsset to 'projects/<project>/assets/floodplain_outlines_cluster'.
   ucdbAsset: null,      // e.g. 'projects/your-project/assets/GHS_UCDB'; null = derive from SMOD
   driveFolder: 'floodplain',
   tileScale: 4          // raise to 8 or 16 if the export runs out of memory
@@ -62,6 +65,9 @@ var GHSL = 'JRC/GHSL/P2023A/';
 var bStart = ee.Image(GHSL + 'GHS_BUILT_S/' + CFG.yearStart).select('built_surface');
 var bEnd = ee.Image(GHSL + 'GHS_BUILT_S/' + CFG.yearEnd).select('built_surface');
 var pop2020 = ee.Image(GHSL + 'GHS_POP/2020').select('population_count');
+// People at the start and end year, for the people-in-the-flood-zone columns.
+var popStart = ee.Image(GHSL + 'GHS_POP/' + CFG.yearStart).select('population_count');
+var popEnd = ee.Image(GHSL + 'GHS_POP/' + CFG.yearEnd).select('population_count');
 var ghslProj = bEnd.projection();  // Mollweide, 100 m
 
 // Flood zone from the chosen map (same options as floodplain.py --flood-version):
@@ -128,7 +134,11 @@ var stack = ee.Image.cat([
   landArea.multiply(flood).rename('areaFlood'),
   cellArea.multiply(water).rename('water'),
   cellArea.rename('total'),                          // check: land + water = total
-  pop2020.rename('pop2020')
+  pop2020.rename('pop2020'),
+  popStart.rename('popStart'),
+  popEnd.rename('popEnd'),
+  popStart.multiply(flood).rename('popStartFlood'),
+  popEnd.multiply(flood).rename('popEndFlood')
 ]);
 
 // ---------- Urban centre polygons ----------
@@ -206,6 +216,10 @@ var cities = stats
     var lat = ee.Number(c.coordinates().get(1));
     var growth = b20.divide(b90);
     var pop = f.getNumber('pop2020').round();
+    var ps = f.getNumber('popStart'), pe = f.getNumber('popEnd');
+    var psF = f.getNumber('popStartFlood'), peF = f.getNumber('popEndFlood');
+    var sharePopStart = ratio(psF, ps);     // share of the start-year people in the flood zone
+    var sharePopEnd = ratio(peF, pe);       // share of the end-year people in the flood zone
     return ee.Feature(c, {
       // Stable id from the centre point, for joining runs and variants.
       city_id: ee.String('uc_').cat(lat.format('%.3f')).cat('_').cat(lon.format('%.3f')),
@@ -231,6 +245,15 @@ var cities = stats
       selection_ratio: ee.Algorithms.If(orZero(shareLand).gt(0),
         orZero(shareNew).divide(shareLand), null),
       passes_filter: pop.gte(CFG.minPop2020).and(growth.gte(CFG.minGrowth)),
+      pop_start: ps.round(),
+      pop_end: pe.round(),
+      pop_start_in_flood: psF.round(),
+      pop_end_in_flood: peF.round(),
+      share_pop_start_in_flood: sharePopStart,
+      share_pop_end_in_flood: sharePopEnd,
+      // Above 1: the flood zone's share of the city's people went up.
+      pop_exposure_ratio: ee.Algorithms.If(orZero(sharePopStart).gt(0),
+        orZero(sharePopEnd).divide(sharePopStart), null),
       lon: lon,
       lat: lat
     });
@@ -270,6 +293,10 @@ var tot90 = ee.Number(main.aggregate_sum('built1990_km2'));
 var tot90F = ee.Number(main.aggregate_sum('built1990_in_flood_km2'));
 var totLand = ee.Number(main.aggregate_sum('land_km2'));
 var totLandF = ee.Number(main.aggregate_sum('land_in_flood_km2'));
+var totPopS = ee.Number(main.aggregate_sum('pop_start'));
+var totPopE = ee.Number(main.aggregate_sum('pop_end'));
+var totPopSF = ee.Number(main.aggregate_sum('pop_start_in_flood'));
+var totPopEF = ee.Number(main.aggregate_sum('pop_end_in_flood'));
 
 var summary = ee.FeatureCollection([ee.Feature(null, {
   variant: CFG.variant,
@@ -290,7 +317,12 @@ var summary = ee.FeatureCollection([ee.Feature(null, {
   share_land_in_flood: totLandF.divide(totLand),
   exposure_ratio: totNewF.divide(totNew).divide(tot90F.divide(tot90)),
   selection_ratio: totNewF.divide(totNew).divide(totLandF.divide(totLand)),
-  cities_exposure_gt_1: main.filter(ee.Filter.gt('exposure_ratio', 1)).size()
+  cities_exposure_gt_1: main.filter(ee.Filter.gt('exposure_ratio', 1)).size(),
+  pop_start: totPopS,
+  pop_end: totPopE,
+  pop_start_in_flood: totPopSF,
+  pop_end_in_flood: totPopEF,
+  pop_exposure_ratio: totPopEF.divide(totPopE).divide(totPopSF.divide(totPopS))
 })]);
 
 // ---------- Outputs ----------
@@ -298,7 +330,9 @@ var COLS = ['city_id', 'name', 'country', 'world_region', 'region', 'lat', 'lon'
   'built1990_km2', 'built2020_km2', 'growth_ratio', 'new_built_km2', 'new_built_in_flood_km2',
   'built1990_in_flood_km2', 'land_km2', 'land_in_flood_km2', 'water_km2', 'total_km2',
   'share_new_in_flood', 'share_1990_in_flood', 'share_land_in_flood',
-  'exposure_ratio', 'selection_ratio', 'passes_filter'];
+  'exposure_ratio', 'selection_ratio', 'passes_filter',
+  'pop_start', 'pop_end', 'pop_start_in_flood', 'pop_end_in_flood',
+  'share_pop_start_in_flood', 'share_pop_end_in_flood', 'pop_exposure_ratio'];
 
 // Map layers for a visual check (rendered on demand as tiles, nothing stored).
 Map.setOptions('SATELLITE');

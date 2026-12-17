@@ -391,6 +391,13 @@ floodplain/
 
 ## 13. How to run
 
+### Unit tests
+
+    python -m unittest discover -s tests -v
+
+No Earth Engine login needed. They check the metrics in `analysis/build.py`, the CSV reader, and
+that `floodplain.py` and `floodplain_gee.js` export the same columns.
+
 ### Running from Python (recommended)
 
 `gee/floodplain.py` runs exactly the same analysis through the Earth Engine Python API. One-time

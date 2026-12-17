@@ -355,9 +355,10 @@ def sanity_checks(cities, every):
     if any(c.get("total_km2") for c in cities):
         checks.append({"check": "Land + water = city area (within 1%)", "pass": not bad,
                        "detail": ", ".join(bad[:10]) or "all cities"})
-    shares = ["share_new_in_flood", "share_1990_in_flood", "share_land_in_flood"]
+    shares = ["share_new_in_flood", "share_1990_in_flood", "share_land_in_flood",
+              "share_pop_start_in_flood", "share_pop_end_in_flood"]
     bad = [c["name"] for c in cities for k in shares
-           if c[k] is not None and not (0 <= c[k] <= 1)]
+           if c.get(k) is not None and not (0 <= c[k] <= 1)]
     checks.append({"check": "All shares between 0 and 1", "pass": not bad,
                    "detail": ", ".join(sorted(set(bad))[:10]) or "none"})
     # Dense cities that grow by filling in, not spreading out, can miss the 2× filter (the

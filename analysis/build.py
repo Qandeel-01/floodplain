@@ -53,8 +53,8 @@ VARIANT_LABELS = {
     "rp500": "Return period RP500",
     "aqueduct": "Flood map: WRI Aqueduct",
     "depth05": "Depth cut-off > 0.5 m",
-    "w2000": "Time window 2000–2020",
-    "w2025": "Time window 2020–2025",
+    "w2000": "Time window 2000–2020 (same cities)",
+    "w2025": "Time window 2020–2025 (same cities; 2025 built-up is GHSL's projection)",
     "ucdb": "City outlines: GHS-UCDB",
     "growth15": "Growth filter ≥ 1.5×",
     "growth0": "All 300k+ cities (no growth filter)",
@@ -161,7 +161,7 @@ def to_num(v):
 
 # LSIB wld_rgn values are abbreviated; show them in full.
 REGION_NAMES = {
-    "S Asia": "South Asia", "SW Asia": "Southwest Asia", "SE Asia": "Southeast Asia", "E Asia": "East Asia",
+    "S Asia": "South Asia", "SW Asia": "Southwest Asia", "N Asia": "North Asia", "SE Asia": "Southeast Asia", "E Asia": "East Asia",
     "C Asia": "Central Asia", "Near East": "Middle East", "Eurasia": "Eurasia",
     "N America": "North America", "S America": "South America", "Cntrl Am": "Central America",
     "Caribbean": "Caribbean", "Africa": "Africa", "Europe": "Europe", "Oceania": "Oceania",
@@ -393,8 +393,18 @@ def main():
     variants["main"] = [c for c in every if grows(c, MIN_GROWTH)]
     variants.setdefault("growth15", [dict(c) for c in every if grows(c, 1.5)])
     variants.setdefault("growth0", [dict(c) for c in every])
+    main_fast = [c for c in every if grows(c, MIN_GROWTH)]
     for key in list(variants):
-        if key not in ("main", "growth15", "growth0"):
+        if key in ("main", "growth15", "growth0"):
+            continue
+        if key.startswith("w"):
+            # Time-window checks measure other years on the SAME cities: those that doubled
+            # 1990–2020. (Few cities double in 2000–2020, none in 2020–2025.) Outlines can
+            # differ by year, so cities are matched to a main-run city within 10 km.
+            variants[key] = [c for c in variants[key] if any(
+                abs(m["lat"] - c["lat"]) < 0.1 and abs(m["lon"] - c["lon"]) < 0.12
+                and km(m["lat"], m["lon"], c["lat"], c["lon"]) <= 10 for m in main_fast)]
+        else:
             variants[key] = [c for c in variants[key] if grows(c, MIN_GROWTH)]
 
     every.sort(key=lambda c: -(c["new_built_in_flood_km2"] or 0))
@@ -417,6 +427,8 @@ def main():
         robustness.append({"variant": key, "label": VARIANT_LABELS.get(key, key),
                            "n_cities": g["n_cities"], "exposure_ratio": g["exposure_ratio"],
                            "ci_low": lo, "ci_high": hi})
+    robustness.sort(key=lambda r: (r["variant"] != "main", list(VARIANT_LABELS).index(r["variant"])
+                                   if r["variant"] in VARIANT_LABELS else 99))
     signs = {r["exposure_ratio"] > 1 for r in robustness if r["exposure_ratio"] is not None}
     summary["robust"] = len(signs) == 1
 

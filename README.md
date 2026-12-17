@@ -8,8 +8,9 @@ anyone can rerun.
 
 Full plan and methodology (PDF): **[docs/Floodplain_Plan_and_Methodology.pdf](docs/Floodplain_Plan_and_Methodology.pdf)**
 
-Status: **Draft, December 2026.** Week 1 (setup and test cities) has not started. The dashboard
-runs today on **made-up sample numbers** (clearly bannered) until the real Earth Engine export is in.
+Status: **December 2026. Weeks 1–3 done:** test cities, global run (680 cities, all sanity checks
+pass) and 8 of 10 robustness checks. The dashboard runs on the real results. Still to do: visual
+audit of 30 cities, Aqueduct and UCDB checks, Earth Engine App, report.
 
 **Who it is for:** city planners, journalists and residents. Anyone can open the dashboard, find
 their city, and see whether it is building into its river flood zone.
@@ -174,6 +175,79 @@ low-lying river land. Report the pass share. Below 80% triggers a review of the 
 - All shares between 0 and 1
 - Dhaka, Lagos and Ho Chi Minh City appear in the 300k+ table (known cases). See the Week 1
   findings below: Dhaka and Lagos grow by filling in, so they miss the 2× filter
+
+## Results (first global run, Dec 2026)
+
+> **421 of 590 fast-growing cities built into the 100-year flood zone faster than
+> their old footprint, adding 4,160 km² of exposed buildings since 1990.**
+> This is a lower bound: river floods only.
+
+| Measure | Value |
+|---|---|
+| Fast-growing cities (300k+ people, built-up ≥ 2×) | 680 (of 1,813 cities with 300k+) |
+| New built-up 1990–2020 inside the RP100 flood zone | 4,160 km² (33% of all new built-up) |
+| Global exposure ratio E | **1.45** (95% bootstrap interval 1.33–1.61) |
+| Global selection ratio S | 0.99 |
+| Cities with E > 1 | 421 of 590 with a defined E (90 had no 1990 flood-zone built-up) |
+| Sanity checks (6c) | all pass (`outputs/sanity_report.md`) |
+
+**Reading.** New growth is about 1.4× as flood-exposed as the 1990 cities were (E), but it lands in
+the flood zone about as often as the cities' land would give at random (S ≈ 1). Cities are not
+seeking out flood land; they are spreading across floodplains they already sit on.
+
+**Robustness (plan 6a).** E stays above 1, with its whole interval above 1, in every check:
+
+| Check | Cities | Global E | 95% interval |
+|---|---|---|---|
+| Main run (RP100, GloFAS v2.1, >0 m, 1990–2020, SMOD, ≥2×) | 680 | 1.45 | 1.33–1.61 |
+| Flood map: GloFAS v1 | 680 | 1.44 | 1.33–1.61 |
+| Return period RP10 | 680 | 1.79 | 1.66–1.95 |
+| Return period RP500 | 680 | 1.35 | 1.25–1.47 |
+| Depth cut-off > 0.5 m | 680 | 1.55 | 1.41–1.72 |
+| Time window 2000–2020 (same cities) | 682 | 1.37 | 1.25–1.53 |
+| Time window 2020–2025 (same cities; 2025 built-up is GHSL's projection) | 667 | 1.28 | 1.19–1.43 |
+| Growth filter ≥ 1.5× | 1217 | 1.68 | 1.54–1.83 |
+| All 300k+ cities (no growth filter) | 1813 | 1.73 | 1.54–1.95 |
+
+Time-window checks keep the same cities (those that doubled 1990–2020). Still to run: the WRI
+Aqueduct flood map and GHS-UCDB outlines, which need assets uploaded to Earth Engine.
+
+**Top 10 by new built-up in the flood zone**
+
+| # | City | Country | km² | E | S |
+|---|---|---|---|---|---|
+| 1 | Shanghai | China | 414 | 1.18 | 1.04 |
+| 2 | Bangkok | Thailand | 311 | 1.30 | 1.05 |
+| 3 | Suzhou | China | 296 | 1.11 | 1.03 |
+| 4 | Hangzhou | China | 205 | 1.80 | 1.10 |
+| 5 | Shantou | China | 120 | 1.19 | 1.02 |
+| 6 | Changzhou | China | 101 | 1.04 | 1.01 |
+| 7 | Nantong | China | 91 | 1.01 | 1.00 |
+| 8 | Ho Chi Minh City | Vietnam | 84 | 1.43 | 0.83 |
+| 9 | Hanoi | Vietnam | 80 | 1.60 | 0.96 |
+| 10 | Tianjin | China | 73 | 1.66 | 1.14 |
+
+**By region** (E from summed areas)
+
+| Region | Cities | km² in flood zone | E |
+|---|---|---|---|
+| East Asia | 261 | 3091 | 1.42 |
+| Southeast Asia | 26 | 652 | 1.29 |
+| South Asia | 210 | 220 | 1.26 |
+| Southwest Asia | 48 | 81 | 1.04 |
+| Africa | 84 | 67 | 1.02 |
+| North America | 18 | 28 | 1.03 |
+| South America | 25 | 11 | 0.74 |
+| Central Asia | 2 | 7 | 3.23 |
+| Europe | 3 | 3 | 0.97 |
+| Australia | 1 | 1 | 0.46 |
+| Caribbean | 2 | 0 | 1.60 |
+
+**Caveats specific to these results.** East Asia, mostly China, is about three quarters of the
+total, partly because those cities most often doubled their footprint. Several delta cities
+(Changzhou, Nantong, Yancheng) are 95–100% inside the mapped flood zone, so E ≈ 1 there by
+construction; the map ignores dykes and levees. GHSL's 2025 built-up is a projection, so the
+2020–2025 check is indicative only.
 
 ## Week 1 test run (Dec 2026)
 
@@ -366,7 +440,7 @@ cd dashboard && python -m http.server 8000   # then open http://localhost:8000
 
 ![Dashboard preview, sample data](docs/dashboard-preview.png)
 
-*Preview with made-up sample numbers, not results.*
+*Dashboard with the first global run (December 2026).*
 
 No backend or database is needed. The heavy work is done once in Earth Engine. The result is a
 CSV under 1 MB, which the dashboard loads as a static file, so it can be hosted for free.

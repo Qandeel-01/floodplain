@@ -12,10 +12,13 @@
  *                     To use your own UCDB polygons instead, set CFG.ucdbAsset.
  *   - Built-up:       GHS-BUILT-S R2023A (m² built per 100 m cell)
  *   - Population:     GHS-POP R2023A, 2020
- *   - Flood hazard:   JRC CEMS GloFAS river flood hazard, chosen return period (default RP100)
+ *   - Flood hazard:   JRC CEMS GloFAS river flood hazard v2.1, chosen return period (default RP100).
+ *                     v1 (deprecated by Google) gives near-identical results; kept as a check
  *   - Water:          JRC Global Surface Water 1.4, to leave permanent rivers and lakes out of
  *                     the land baseline for S (nobody can build on them)
- *   - Names:          USDOS LSIB (country, world region), FAO GAUL level 1 (province/state)
+ *   - Names:          USDOS LSIB (country, world region), FAO GAUL 2025 level 1 (province/state)
+ *
+ * The same analysis runs from Python in gee/floodplain.py (keep the two in step).
  *
  * City names are not in any GEE dataset. They are added afterwards by analysis/build.py
  * (nearest large place in Natural Earth), using the lat/lon written here.
@@ -44,6 +47,7 @@ var CFG = {
   permWater: 90,        // % of 1984–2021 observations with water = permanent water, left out of land
   returnPeriod: 100,    // GloFAS return period: 10, 20, 50, 100, 200 or 500
   minDepth: 0,          // flood if depth > this (m). 0.5 for the depth cut-off check
+  floodVersion: 'v2_1', // GloFAS flood map: 'v2_1' (current) or 'v1' (deprecated, flood-map check)
   ucdbAsset: null,      // e.g. 'projects/your-project/assets/GHS_UCDB'; null = derive from SMOD
   driveFolder: 'floodplain',
   tileScale: 4          // raise to 8 or 16 if the export runs out of memory
@@ -59,13 +63,13 @@ var bEnd = ee.Image(GHSL + 'GHS_BUILT_S/' + CFG.yearEnd).select('built_surface')
 var pop2020 = ee.Image(GHSL + 'GHS_POP/2020').select('population_count');
 var ghslProj = bEnd.projection();  // Mollweide, 100 m
 
-var flood = ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/v1')
-  .filter(ee.Filter.eq('return_period', CFG.returnPeriod))
-  .select('depth')
-  .mosaic()
-  .gt(CFG.minDepth)
-  .unmask(0)
-  .rename('flood');
+// The flood flag is painted onto a constant image so it can never carry partial masks.
+var depth = CFG.floodVersion === 'v1'
+  ? ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/v1')
+      .filter(ee.Filter.eq('return_period', CFG.returnPeriod)).select('depth').mosaic()
+  : ee.ImageCollection('JRC/CEMS_GLOFAS/FloodHazard/' + CFG.floodVersion)
+      .select('RP' + CFG.returnPeriod + '_depth').mosaic();
+var flood = ee.Image(0).where(depth.gt(CFG.minDepth), 1).rename('flood');
 
 // Gross new built-up: only cells that gained built surface.
 var newBuilt = bEnd.subtract(bStart).max(0);
@@ -73,14 +77,15 @@ var cellArea = ee.Image.pixelArea();
 
 // Permanent water (rivers, lakes) is not buildable, so it is left out of the land baseline.
 // Otherwise S is pulled down in river cities, where the channel itself is in the flood zone.
-// The water layer is 30 m. Its share of each 100 m GHSL cell is averaged from the full 30 m
-// pixels (reduceResolution). Reading it straight at 100 m uses a pre-shrunk copy with partly
-// masked pixels, which the sum counts as part-cells and so loses land (seen in the Week 1 test).
-var water = ee.Image('JRC/GSW1_4/GlobalSurfaceWater').select('occurrence')
-  .unmask(0).gte(CFG.permWater)
+// The water layer is 30 m and its mask is fractional (on average 20% "missing" inside Dhaka),
+// which the sum reducer counts as part-cells. So the water flag is painted onto a constant,
+// fully unmasked image first, then averaged from the 30 m pixels into each 100 m GHSL cell.
+// Tested on the 3 test cities: land + water = city area, exact.
+var gsw = ee.Image('JRC/GSW1_4/GlobalSurfaceWater').select('occurrence');
+var water = ee.Image(0).where(gsw.gte(CFG.permWater), 1)
+  .setDefaultProjection(gsw.projection())
   .reduceResolution({reducer: ee.Reducer.mean(), maxPixels: 1024})
   .reproject(ghslProj)
-  .unmask(0)
   .rename('water');                                  // fraction of the cell, 0 to 1
 var landArea = cellArea.multiply(ee.Image(1).subtract(water));
 
@@ -221,8 +226,8 @@ function addAdmin(fc, table, key, props) {
 }
 cities = addAdmin(cities, ee.FeatureCollection('USDOS/LSIB_SIMPLE/2017'), 'lsib',
   {country: 'country_na', world_region: 'wld_rgn'});
-cities = addAdmin(cities, ee.FeatureCollection('FAO/GAUL/2015/level1'), 'gaul',
-  {region: 'ADM1_NAME'});
+cities = addAdmin(cities, ee.FeatureCollection('FAO/GAUL/2025/level1'), 'gaul',
+  {region: 'GAUL1_NAME'});
 
 // ---------- Global summary (one row) ----------
 // Global E from summed areas, not averaged city ratios, so big cities count in proportion.
@@ -240,6 +245,8 @@ var summary = ee.FeatureCollection([ee.Feature(null, {
   year_start: CFG.yearStart,
   year_end: CFG.yearEnd,
   return_period: CFG.returnPeriod,
+  flood_version: CFG.floodVersion,
+  perm_water: CFG.permWater,
   min_depth_m: CFG.minDepth,
   min_growth: CFG.minGrowth,
   n_cities: main.size(),

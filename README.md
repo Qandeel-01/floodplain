@@ -77,10 +77,10 @@ All inputs are in the public Earth Engine catalogue. Nothing is uploaded or down
 | GHS-BUILT-S R2023A | `JRC/GHSL/P2023A/GHS_BUILT_S` | 100 m | Built-up m² per cell, 1990 and 2020 (2025 as extension) |
 | GHS-POP R2023A | `JRC/GHSL/P2023A/GHS_POP` | 100 m | 2020 population, for the 300k filter |
 | GHS-SMOD R2023A | `JRC/GHSL/P2023A/GHS_SMOD_V2-0` | 1 km | City outlines: class 30 "urban centre", same rule as GHS-UCDB |
-| GloFAS flood hazard | `JRC/CEMS_GLOFAS/FloodHazard/v1` | ~90 m | River flood extent, 100-year return period (RP100) |
+| GloFAS flood hazard v2.1 | `JRC/CEMS_GLOFAS/FloodHazard/v2_1` | ~90 m | River flood extent, 100-year return period (RP100). The plan's v1 is deprecated by Google; it gives near-identical results (E within 0.001 on the test cities) and is kept as a check |
 | JRC Global Surface Water 1.4 | `JRC/GSW1_4/GlobalSurfaceWater` | 30 m | Permanent water (≥ 90% occurrence), left out of the land baseline for S |
 | USDOS LSIB | `USDOS/LSIB_SIMPLE/2017` | Vector | Country and world region |
-| FAO GAUL level 1 | `FAO/GAUL/2015/level1` | Vector | Province or state names |
+| FAO GAUL 2025 level 1 | `FAO/GAUL/2025/level1` | Vector | Province or state names (the 2015 edition is deprecated) |
 
 > A **100-year flood** has a 1% chance of happening in any given year. Over a 30-year mortgage,
 > that is about a 26% chance of being flooded at least once.
@@ -177,25 +177,34 @@ low-lying river land. Report the pass share. Below 80% triggers a review of the 
 
 ## Week 1 test run (Dec 2026)
 
-First run of the script on the three test cities. It ran without errors, and the numbers recompute
-exactly from the raw areas. Saved in `outputs/test_3cities_main.csv`. This run predates the
-permanent-water fix, so its S values are from the older land baseline.
+Three cities, run first in the Code Editor and then from Python (`gee/floodplain.py --test`).
+Final numbers, flood map v2.1, permanent water left out of land (`outputs/test_3cities_final_v21.csv`):
 
-| City | Pop 2020 | Built-up 1990 → 2020 | Growth | s_old → s_new | E | S (old baseline) |
-|---|---|---|---|---|---|---|
-| Dhaka | 25.5 M | 165 → 265 km² | 1.61× | 50% → 53% | 1.06 | 0.78 |
-| Lagos | 11.7 M | 273 → 407 km² | 1.49× | 14% → 15% | 1.08 | 0.79 |
-| Ho Chi Minh City | 12.8 M | 112 → 341 km² | 3.03× | 26% → 37% | 1.43 | 0.83 |
+| City | Pop 2020 | Built-up 1990 → 2020 | Growth | s_old → s_new | s_land | E | S |
+|---|---|---|---|---|---|---|---|
+| Dhaka | 25.5 M | 165 → 265 km² | 1.61× | 50.0% → 53.2% | 68.7% | 1.06 | 0.78 |
+| Lagos | 11.7 M | 273 → 407 km² | 1.49× | 13.9% → 15.0% | 19.5% | 1.08 | 0.77 |
+| Ho Chi Minh City | 12.8 M | 112 → 341 km² | 3.03× | 25.8% → 37.0% | 44.8% | 1.43 | 0.83 |
 
-What changed because of it:
+All three build into the flood zone faster than their 1990 footprint sat in it (E > 1). S is
+below 1: new building is not drawn to flood-prone land beyond what the city's land offers. Land +
+water equals city area exactly for every city.
 
-1. **Growth filter.** Dhaka and Lagos grow mostly by filling in and building upward, not
-   spreading out, so their built-up footprint did not double. The headline numbers keep the plan's
-   2× rule. The global export now holds **every 300k+ city** with a `passes_filter` flag, and the
-   dashboard has a "fast-growing only" switch, so Dhaka and Lagos stay visible and searchable. The
-   ≥1.5× and all-300k checks are computed from the same export, with no extra runs.
-2. **Selection ratio S.** The land baseline counted rivers and lakes as land, which pulled S
-   down in river cities. Permanent water is now left out (JRC Global Surface Water).
+What the test runs changed:
+
+1. **Growth filter.** Dhaka and Lagos grow mostly by filling in and building upward, so their
+   built-up footprint did not double. The headline numbers keep the plan's 2× rule. The global
+   export holds **every 300k+ city** with a `passes_filter` flag; the dashboard has a "fast-growing
+   only" switch, so Dhaka and Lagos stay visible. The ≥1.5× and all-300k checks come from the same
+   export, with no extra runs.
+2. **Permanent water.** Rivers and lakes are left out of the land baseline for S (JRC Global Surface
+   Water). That layer's mask is fractional, which the sum counted as part-cells and lost land
+   (runs 2 and 3: Dhaka land + water fell 466–620 km² short of its area). The water flag is now
+   painted on a fully unmasked image and averaged from 30 m into each 100 m cell; a `total_km2`
+   column and a sanity check guard it. The flood layer was checked the same way and is clean, so
+   E was never affected.
+3. **Datasets.** GloFAS v1 and GAUL 2015 are deprecated by Google; the main run uses GloFAS v2.1
+   and GAUL 2025, so the study stays rerunnable.
 
 ## 7. Outputs
 
@@ -291,7 +300,24 @@ floodplain/
 
 ## 13. How to run
 
-### Week 1: test cities (Earth Engine)
+### Running from Python (recommended)
+
+`gee/floodplain.py` runs exactly the same analysis through the Earth Engine Python API. One-time
+setup: `pip install earthengine-api`, then `earthengine authenticate`.
+
+```bash
+python gee/floodplain.py --test                       # 3 test cities, prints and saves a table
+python gee/floodplain.py --export                     # global run → Google Drive (floodplain/)
+python gee/floodplain.py --export --variant rp500 --return-period 500
+python gee/floodplain.py --status                     # Earth Engine task list
+python gee/floodplain.py --fetch                      # download finished CSVs into outputs/
+python analysis/build.py                              # checks, interval, dashboard data
+```
+
+Options: `--year-start`, `--year-end`, `--min-depth`, `--flood-version v1`, `--perm-water`,
+`--min-growth`, `--min-pop`, `--ucdb-asset`, `--tile-scale`, `--project`.
+
+### Week 1: test cities (Code Editor)
 
 1. Register a **non-commercial Earth Engine** Google Cloud project at code.earthengine.google.com.
 2. Open the Code Editor, paste `gee/floodplain_gee.js`. Leave `testMode: true`. Press **Run**.

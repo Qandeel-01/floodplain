@@ -13,6 +13,7 @@ Needs the Earth Engine Python API (see gee/floodplain.py). The same seed always 
 import argparse
 import json
 import math
+import time
 import random
 import sys
 import urllib.request
@@ -57,15 +58,22 @@ def layers():
     rgb = s2.visualize(min=0, max=2500, gamma=1.2)
     b90 = ee.Image(GHSL + "GHS_BUILT_S/1990").select("built_surface")
     b20 = ee.Image(GHSL + "GHS_BUILT_S/2020").select("built_surface")
-    new = b20.subtract(b90).max(0)
-    depth = ee.ImageCollection("JRC/CEMS_GLOFAS/FloodHazard/v2_1").select("RP100_depth").mosaic()
-    flood = ee.Image(0).where(depth.gt(0), 1)          # unmasked, so .And(flood) is safe
+    # Display only: read with bilinear resampling and thresholded, so edges follow smooth contours
+    # instead of 100 m squares (same as the app and the time-lapse). Flood is unmasked first, so
+    # "outside the flood zone" is defined everywhere.
+    new = b20.subtract(b90).max(0).divide(10000).resample("bilinear")
+    flood = (ee.ImageCollection("JRC/CEMS_GLOFAS/FloodHazard/v2_1").select("RP100_depth")
+             .map(lambda i: i.gt(0).unmask(0).resample("bilinear")).max().gt(0.5))
     grey = s2.reduce(ee.Reducer.mean()).visualize(min=0, max=2500, palette=["000000", "ffffff"]).multiply(0.75).uint8()
     flood_v = flood.selfMask().visualize(palette=["2b83ba"], opacity=0.45)
-    new_v = new.gt(1500).selfMask().visualize(palette=["f4a261"], opacity=0.85)       # new built-up outside
-    newf_v = new.gt(1500).And(flood).selfMask().visualize(palette=["d7191c"])          # new built-up in flood zone
+    nb = new.gt(0.15)                                                                   # ≥15% newly built
+    new_v = nb.And(flood.Not()).selfMask().visualize(palette=["f4a261"], opacity=0.9)  # new built-up outside
+    newf_v = nb.And(flood).selfMask().visualize(palette=["d7191c"], opacity=0.95)      # new built-up in flood zone
     overlay = ee.ImageCollection([grey, flood_v, new_v, newf_v]).mosaic()
     return rgb, overlay
+
+
+FORCE_OVERLAY = "--redraw" in sys.argv     # re-render overlays only (satellite images unchanged)
 
 
 def render(city, rgb, overlay):
@@ -75,9 +83,16 @@ def render(city, rgb, overlay):
     paths = {}
     for tag, im in (("s2", rgb), ("ov", overlay)):
         path = IMG / f"{city['city_id']}_{tag}.jpg"
-        if not path.exists():
-            url = im.getThumbURL({"region": region, "dimensions": 640, "format": "jpg"})
-            urllib.request.urlretrieve(url, path)
+        if not path.exists() or (tag == "ov" and FORCE_OVERLAY):
+            for attempt in range(5):                     # Earth Engine sometimes answers 503
+                try:
+                    url = im.getThumbURL({"region": region, "dimensions": 640, "format": "jpg"})
+                    urllib.request.urlretrieve(url, path)
+                    break
+                except Exception:
+                    if attempt == 4:
+                        raise
+                    time.sleep(5 * (attempt + 1))
         paths[tag] = f"img/{path.name}"
     return paths, r_km
 
@@ -87,6 +102,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=30)
     ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--redraw", action="store_true", help="re-render the overlay images")
     args = ap.parse_args()
     ee.Initialize(project=PROJECT)
 

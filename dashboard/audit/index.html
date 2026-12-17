@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visual audit · Building into the Floodplain</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  .city { display: grid; grid-template-columns: 1fr 1fr 300px; gap: 14px; align-items: start; }
+  @media (max-width: 1000px) { .city { grid-template-columns: 1fr; } }
+  .city figure { margin: 0; }
+  .city img { width: 100%; border-radius: 8px; display: block; aspect-ratio: 1; object-fit: cover; background: var(--grid); }
+  .city figcaption { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
+  .verdict-btns { display: flex; gap: 8px; margin: 10px 0; }
+  .verdict-btns button { flex: 1; font: inherit; font-weight: 600; padding: 8px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--hairline); background: var(--surface-1); color: var(--text-primary); }
+  .verdict-btns button.on[data-v=pass] { background: var(--good); color: #fff; border-color: var(--good); }
+  .verdict-btns button.on[data-v=fail] { background: var(--critical); color: #fff; border-color: var(--critical); }
+  .verdict-btns button.on[data-v=unsure] { background: var(--text-secondary); color: #fff; }
+  textarea { width: 100%; font: inherit; font-size: 13px; border: 1px solid var(--hairline); border-radius: 8px; padding: 6px;
+    background: var(--surface-1); color: var(--text-primary); min-height: 54px; }
+  .bar { position: sticky; top: 0; z-index: 10; background: var(--bg); padding: 12px 0; border-bottom: 1px solid var(--hairline); }
+  .bar .wrap { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .score { font-size: 18px; font-weight: 650; }
+  .key span { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: middle; margin: 0 4px 0 10px; }
+</style>
+</head>
+<body class="viz-root">
+<div class="bar"><div class="wrap">
+  <span class="score" id="score"></span>
+  <span class="sub" style="margin:0" id="target"></span>
+  <span style="flex:1"></span>
+  <button class="btn" id="dl" type="button">Download audit sheet (CSV)</button>
+</div></div>
+
+<header class="wrap hero" style="padding-top:20px">
+  <p class="eyebrow">Plan section 6(b) · visual audit</p>
+  <h1 style="font-size:34px">Does the growth really sit on low-lying river land?</h1>
+  <p class="lede" style="font-size:16px">For each city, compare the satellite image (left) with the layers (middle).
+    Mark <b>Pass</b> if the red patches (new buildings inside the flood zone) really sit on low, flat land next to a river,
+    delta or floodplain. Mark <b>Fail</b> if they sit on hills, far from any river, or the flood zone is clearly in the wrong place.
+    Below 80% passing means the flood map needs review. Your marks are saved in this browser.</p>
+  <p class="sub key">Middle image:
+    <span style="background:#2b83ba;opacity:.6"></span>flood zone (RP100)
+    <span style="background:#f4a261"></span>new built-up 1990–2020, outside the flood zone
+    <span style="background:#d7191c"></span>new built-up inside the flood zone</p>
+</header>
+
+<main class="wrap" id="list"></main>
+<footer class="wrap foot">Images: Copernicus Sentinel-2 (2020 median), GHSL R2023A, GloFAS v2.1, rendered in Google Earth Engine.</footer>
+
+<script src="audit_data.js"></script>
+<script>
+(function () {
+  var A = window.AUDIT, KEY = 'floodplain-audit-' + A.seed;
+  var marks = JSON.parse(localStorage.getItem(KEY) || '{}');
+  var pct = function (x) { return x == null ? 'n/a' : Math.round(x * 100) + '%'; };
+  var f2 = function (x) { return x == null ? 'n/a' : x.toFixed(2); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); };
+  var list = document.getElementById('list');
+  A.cities.forEach(function (c, i) {
+    var m = marks[c.city_id] || {};
+    var maps = 'https://www.google.com/maps/@' + c.lat + ',' + c.lon + ',12z/data=!3m1!1e3';
+    var el = document.createElement('section');
+    el.className = 'card';
+    el.innerHTML =
+      '<div class="city">' +
+      '<figure><img loading="lazy" src="' + c.img.s2 + '" alt="Sentinel-2 image of ' + esc(c.name) + '"><figcaption>Sentinel-2, 2020 · ' + (c.half_width_km * 2) + ' km across</figcaption></figure>' +
+      '<figure><img loading="lazy" src="' + c.img.ov + '" alt="Flood zone and new built-up for ' + esc(c.name) + '"><figcaption>Flood zone (blue), new built-up (orange), new built-up in flood zone (red)</figcaption></figure>' +
+      '<div><h2>' + (i + 1) + '. ' + esc(c.name) + '</h2><div class="sub" style="margin:0">' + esc(c.country) + ' · ' + esc(c.world_region) + '</div>' +
+      '<div class="detail" style="border:0;padding:8px 0">' +
+      '<div class="row"><span>New built-up in flood zone</span><span>' + c.new_built_in_flood_km2.toFixed(1) + ' km²</span></div>' +
+      '<div class="row"><span>1990 city / new growth / land in flood zone</span><span>' + pct(c.share_1990_in_flood) + ' / ' + pct(c.share_new_in_flood) + ' / ' + pct(c.share_land_in_flood) + '</span></div>' +
+      '<div class="row"><span>E · S</span><span>' + f2(c.exposure_ratio) + ' · ' + f2(c.selection_ratio) + '</span></div></div>' +
+      '<div class="verdict-btns">' + ['pass', 'fail', 'unsure'].map(function (v) {
+        return '<button type="button" data-v="' + v + '" class="' + (m.v === v ? 'on' : '') + '">' + v[0].toUpperCase() + v.slice(1) + '</button>'; }).join('') + '</div>' +
+      '<textarea placeholder="Note (optional): what you saw">' + esc(m.note || '') + '</textarea>' +
+      '<p class="sub" style="margin-top:6px"><a href="' + maps + '" target="_blank" rel="noopener">Look closer on satellite ↗</a></p></div></div>';
+    el.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        marks[c.city_id] = Object.assign(marks[c.city_id] || {}, { v: b.dataset.v });
+        el.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        save();
+      });
+    });
+    el.querySelector('textarea').addEventListener('input', function (e) {
+      marks[c.city_id] = Object.assign(marks[c.city_id] || {}, { note: e.target.value }); save();
+    });
+    list.appendChild(el);
+  });
+  function save() { localStorage.setItem(KEY, JSON.stringify(marks)); score(); }
+  function score() {
+    var done = A.cities.filter(function (c) { return marks[c.city_id] && marks[c.city_id].v; });
+    var pass = done.filter(function (c) { return marks[c.city_id].v === 'pass'; }).length;
+    var judged = done.filter(function (c) { return marks[c.city_id].v !== 'unsure'; }).length;
+    document.getElementById('score').textContent = done.length + ' of ' + A.cities.length + ' marked · ' +
+      (judged ? Math.round(100 * pass / judged) + '% pass' : 'no marks yet');
+    document.getElementById('target').textContent = judged ? (pass / judged >= 0.8 ? '✓ meets the 80% target' : '✗ below the 80% target: flood mask needs review') : 'Target: 80% pass';
+  }
+  document.getElementById('dl').addEventListener('click', function () {
+    var q = function (s) { s = s == null ? '' : String(s); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    var keys = ['city_id', 'name', 'country', 'world_region', 'lat', 'lon', 'new_built_in_flood_km2', 'exposure_ratio', 'selection_ratio'];
+    var csv = keys.concat(['verdict', 'note']).join(',') + '\n' + A.cities.map(function (c) {
+      var m = marks[c.city_id] || {};
+      return keys.map(function (k) { return q(c[k]); }).concat([q(m.v), q(m.note)]).join(',');
+    }).join('\n');
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = 'visual_audit_seed' + A.seed + '.csv'; a.click();
+  });
+  score();
+})();
+</script>
+</body>
+</html>

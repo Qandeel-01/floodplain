@@ -114,21 +114,30 @@ def outlines_asset_id(cfg):
     return f"projects/{cfg.project}/assets/floodplain_outlines_{cfg.outline}"
 
 
-def run_outlines(cfg):
-    """Step 1 of a two-step run: save the outlines of 300k+ cities as a table asset.
+def run_outlines(cfg, region=None, dry=False):
+    """Step 1 of a two-step run: save the outlines of (roughly) 300k+ cities as a table asset.
 
-    The global "cluster" run failed in one pass ("User memory limit exceeded"): there are many
-    more cluster polygons than centres, and Earth Engine held them all while summing the
-    100 m layers. Here the polygons are made once, cities under min_pop (2020 people, 100 m
-    sum, the same filter as the main table) are dropped, and the rest are saved. Step 2:
+    The global "cluster" run fails in one pass ("User memory limit exceeded"): there are many
+    more cluster polygons than centres. Summing 100 m population over all of them also failed,
+    so here people are summed on the 1 km SMOD grid in the same pass that draws the polygons
+    (reduceToVectors with a sum band). Polygons under 90% of min_pop are dropped; step 2 applies
+    the exact 100 m filter. Step 2:
         --export --variant cluster --outline cluster --ucdb-asset <this asset> --tile-scale 16
     """
-    world = ee.Geometry.BBox(-180, -60, 180, 78)
-    pop = ee.Image(GHSL + "GHS_POP/2020").select("population_count").rename("pop2020")
-    polys = pop.reduceRegions(collection=outlines(cfg, world), reducer=ee.Reducer.sum(),
-                              crs=pop.projection(), scale=100, tileScale=cfg.tile_scale)
-    keep = polys.filter(ee.Filter.gte("sum", cfg.min_pop)).map(
-        lambda f: ee.Feature(f.geometry(), {"pop2020_outline": f.get("sum")}))
+    region = region or ee.Geometry.BBox(-180, -60, 180, 78)
+    smod = ee.Image(GHSL + f"GHS_SMOD_V2-0/{cfg.year_end}").select("smod_code")
+    urban = smod.eq(30) if cfg.outline == "centre" else smod.gte(21)
+    pop_1km = (ee.Image(GHSL + "GHS_POP/2020").select("population_count")
+               .reduceResolution(reducer=ee.Reducer.sum().unweighted(), maxPixels=1024)
+               .reproject(smod.projection()))
+    polys = ee.Image.cat([urban.selfMask().rename("uc"), pop_1km.updateMask(urban).rename("pop")]).reduceToVectors(
+        geometry=region, crs=smod.projection(), scale=1000, geometryType="polygon",
+        eightConnected=False, labelProperty="uc", reducer=ee.Reducer.sum(), maxPixels=1e10,
+        tileScale=cfg.tile_scale)
+    keep = polys.filter(ee.Filter.gte("sum", 0.9 * cfg.min_pop)).map(
+        lambda f: ee.Feature(f.geometry(), {"pop2020_1km": f.get("sum")}))
+    if dry:
+        return keep
     asset = outlines_asset_id(cfg)
     try:
         ee.data.deleteAsset(asset)

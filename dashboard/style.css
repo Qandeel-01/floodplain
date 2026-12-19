@@ -15,6 +15,7 @@
   --pos-2: #ec4647;
   --pos-3: #a8201f;   /* E well above 1: growing into the flood zone */
   --none: #9a9a9a;
+  --sat: #7b52b9;     /* almost all of the 1990 city already in the flood zone: E capped */
   --banner: #fff4d6;
   --banner-ink: #6b4a00;
   --good: #0aac23;
@@ -38,6 +39,7 @@
     --pos-2: #eb6263;
     --pos-3: #f49a9a;
     --none: #6e6e6e;
+    --sat: #a888dc;
     --banner: #3a2f12;
     --banner-ink: #f5d98a;
   }
@@ -192,6 +194,16 @@ tbody tr:hover, tbody tr.sel { background: var(--bg); }
 .badge.mid { background: var(--mid); color: var(--text-primary); }
 .badge.good { background: var(--neg-2); color: #fff; }
 .badge.none { background: var(--grid); color: var(--text-secondary); }
+.badge.sat { background: var(--sat); color: #fff; }
+
+/* How sure are we? */
+.sure { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 8px; }
+.sure .it { border: 1px solid var(--hairline); border-radius: 10px; padding: 14px 16px; background: var(--surface-1); }
+.sure .k { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary); }
+.sure .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.sure .n { font-size: 13.5px; color: var(--text-secondary); }
+.rankby { font-size: 14px; display: flex; gap: 8px; align-items: center; }
+.rankby select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--hairline); background: var(--surface-1); color: inherit; }
 .detail .story { margin: 6px 0; font-size: 14.5px; }
 details.tech { margin-top: 8px; }
 details.tech summary { cursor: pointer; color: var(--accent); font-size: 13.5px; }

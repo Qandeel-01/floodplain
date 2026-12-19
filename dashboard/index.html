@@ -36,17 +36,24 @@
 
 <section class="wrap tiles" id="tiles" aria-label="Headline numbers"></section>
 
+<section class="wrap card" aria-labelledby="sure-h">
+  <h2 id="sure-h">How sure are we?</h2>
+  <p class="sub">We re-checked the main number in several ways. If the finding were weak, one of these would bring it back to zero.</p>
+  <div class="sure" id="sure"></div>
+</section>
+
 <section class="wrap card" aria-labelledby="map-h">
   <div class="card-head">
     <div>
       <h2 id="map-h">Where new building went onto flood-prone land</h2>
       <p class="sub">Blue shading is land a big river flood would cover, with rivers and lakes in deep blue.
         Each circle is a city. A bigger circle means more new building on flood-prone land.
-        <b>Red</b> means the city is building more and more in the flood zone; <b>blue</b> means it is moving away from it.
+        <b>Red</b> means the city is building more and more in the flood zone; <b>blue</b> means it is moving away from it; <b>purple</b> means almost all of the city was already in the flood zone in 1990.
         Tap or click a city to read its story.</p>
     </div>
     <div class="filters">
       <label>Region <select id="region-filter"><option value="">All regions</option></select></label>
+      <label>Country <select id="country-filter"><option value="">All countries</option></select></label>
       <label class="toggle"><span>Cities shown</span>
         <span class="switch"><input id="fast-only" type="checkbox" checked> Only cities that at least doubled in size</span></label>
     </div>
@@ -89,9 +96,18 @@
   <div class="card-head">
     <div>
       <h2 id="table-h">City ranking</h2>
-      <p class="sub">Cities with the most new building on flood-prone land come first. Click a column to sort, or a row to see that city.</p>
+      <p class="sub">Choose what to rank by, or click a column to sort. Click a row to see that city. Big cities in China's river deltas
+        top the list by area, and by share too (many are almost all in the flood zone). Rank by trend to see where
+        cities are moving into the flood zone fastest, or pick a region or country above the map.</p>
     </div>
-    <button id="download" class="btn" type="button">Download CSV</button>
+    <div class="filters">
+      <label class="rankby">Rank by <select id="rank-by">
+        <option value="new_built_in_flood_km2">New building on flood-prone land (km²)</option>
+        <option value="share_new_in_flood">Share of new building in the flood zone</option>
+        <option value="exposure_ratio">Flood-risk trend (moving in fastest)</option>
+      </select></label>
+      <button id="download" class="btn" type="button">Download CSV</button>
+    </div>
   </div>
   <div class="table-wrap"><table id="table"></table></div>
   <button id="more" class="btn ghost" type="button">Show more</button>
@@ -125,6 +141,7 @@
     <dt>Flood zone (flood-prone land)</dt><dd>Land that a large river is expected to cover in a big flood, one with a 1% chance of happening in any year (a "100-year flood").</dd>
     <dt>New building</dt><dd>Roofs and paved buildings that appeared between 1990 and 2020, seen from satellites.</dd>
     <dt>Flood-risk trend</dt><dd>Compares new building with the old city. "1.5× more" means the share of new building in the flood zone is one and a half times the share of the 1990 city that was there. Above 1: the city is moving <b>into</b> the flood zone. Below 1: moving <b>away</b>. Researchers call this the exposure ratio E.</dd>
+    <dt>Almost all in the flood zone already</dt><dd>At least 90% of the 1990 city stood in the flood zone (many river-delta cities). The city has almost nowhere else to build, so its trend cannot rise much above 1. That is not "no change": nearly everything it builds is on flood-prone land. Shown in purple.</dd>
     <dt>Fast-growing city</dt><dd>A city with 300,000+ people whose built-up area at least doubled since 1990.</dd>
   </dl>
 </section>

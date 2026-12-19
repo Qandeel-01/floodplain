@@ -19,7 +19,7 @@
   var cities = D.cities;
   var byId = {};
   cities.forEach(function (c) { byId[c.city_id] = c; });
-  var state = { region: '', fastOnly: true, selected: null, sortKey: 'rank', sortDir: 1, shown: 25 };
+  var state = { region: '', country: '', fastOnly: true, selected: null, sortKey: 'rank', sortDir: 1, shown: 25 };
   var MIN_G = D.meta.min_growth || 2;
   var nFast = cities.filter(function (c) { return c.fast; }).length;
   // Rank within the current view: the main (≥2×) table, or all 300k+ cities.
@@ -51,12 +51,18 @@
 
   // City colour: E bins, but grey when the 1990 flood-zone base is too small for E to mean much.
   var MIN_BASE = D.meta.min_base_km2 || 1;
-  function colorCity(c) { return c.e_reliable === false ? v('--none') : colorE(c.exposure_ratio); }
+  // Purple when almost all of the 1990 city was already in the flood zone: E cannot rise much above 1.
+  var CAPPED = D.meta.capped_share || 0.9;
+  function colorCity(c) {
+    if (c.e_capped) return v('--sat');
+    return c.e_reliable === false ? v('--none') : colorE(c.exposure_ratio);
+  }
 
   // Everyday wording for a city's trend, used by the card, tooltip and table.
   function trend(c) {
     var e = c.exposure_ratio;
     if (e == null) return { text: 'Not enough data', tone: 'none' };
+    if (c.e_capped) return { text: 'Almost all of it is in the flood zone already', tone: 'sat' };
     if (c.e_reliable === false) return { text: 'Too little to tell', tone: 'none' };
     if (e >= 1.25) return { text: 'Building more and more in the flood zone', tone: 'bad' };
     if (e > 1.05) return { text: 'Building slightly more in the flood zone', tone: 'warn' };
@@ -72,7 +78,8 @@
 
   function visible() {
     return cities.filter(function (c) {
-      return (!state.region || c.world_region === state.region) && (!state.fastOnly || c.fast);
+      return (!state.region || c.world_region === state.region) && (!state.country || c.country === state.country) &&
+        (!state.fastOnly || c.fast);
     });
   }
 
@@ -109,17 +116,61 @@
   document.getElementById('generated').textContent = 'Generated ' + D.meta.generated +
     (D.meta.sample ? ' from made-up sample numbers.' : '.');
 
+  // ---------------------------------------------------------------- how sure are we?
+  (function () {
+    var el = document.getElementById('sure');
+    var plus = function (e) { return (e >= 1 ? '+' : '−') + pct(Math.abs(e - 1)); };
+    var range = function (lo, hi) { return plus(lo) + ' to ' + plus(hi); };
+    var R = D.robustness || [], ci = S.e_ci || {};
+    var noChina = R.find(function (r) { return r.variant === 'no_china'; });
+    var others = R.filter(function (r) { return r.variant !== 'main' && r.variant !== 'no_china' && r.exposure_ratio != null; });
+    var fast = cities.filter(function (c) { return c.fast; });
+    var chinaKm = d3.sum(fast, function (c) { return c.country === 'China' ? c.new_built_in_flood_km2 : 0; });
+    var nCapped = fast.filter(function (c) { return c.e_capped; }).length;
+    var items = [
+      { k: 'Best estimate', v: plus(S.exposure_ratio), n: 'New building is this much more likely to be in the flood zone than the 1990 city was. Likely range ' +
+          range(S.e_ci_low, S.e_ci_high) + '.' },
+      ci.country && ci.country.low != null ? { k: 'Counting each country once', v: range(ci.country.low, ci.country.high),
+          n: 'Cities in one country share rivers and planning rules, so we also resampled whole countries (' + S.n_countries +
+          '). The range gets wider but stays above zero.' } : null,
+      noChina ? { k: 'Leaving China out', v: plus(noChina.exposure_ratio), n: 'China has ' + pct(chinaKm / S.new_built_in_flood_km2) +
+          ' of the new building on flood-prone land. Without it (' + noChina.n_cities + ' cities): range ' + range(noChina.ci_low, noChina.ci_high) + '.' } : null,
+      others.length ? { k: 'Other checks', v: others.filter(function (r) { return r.exposure_ratio > 1; }).length + ' of ' + others.length,
+          n: 'Other flood maps, bigger and smaller floods, deeper water only, other years and looser filters. Each stays above zero.' } : null,
+      nCapped ? { k: 'Already in the flood zone', v: nCapped + ' cities', n: 'At least ' + pct(CAPPED) + ' of the 1990 city was already flood-prone, so they cannot move much further in. Shown in purple.' } : null
+    ].filter(Boolean);
+    el.innerHTML = items.map(function (t) {
+      return '<div class="it"><div class="k">' + t.k + '</div><div class="v">' + t.v + '</div><div class="n">' + t.n + '</div></div>';
+    }).join('');
+  })();
+
   // ---------------------------------------------------------------- filters
   var regionSel = document.getElementById('region-filter');
   D.regions.map(function (r) { return r.region; }).sort().forEach(function (r) {
     regionSel.insertAdjacentHTML('beforeend', '<option>' + esc(r) + '</option>');
   });
   regionSel.addEventListener('change', function () {
-    state.region = regionSel.value; state.shown = 25; renderAll(true);
+    state.region = regionSel.value; state.shown = 25; fillCountries(); renderAll(true);
+  });
+  // Country list follows the region and growth filters; each option shows its city count.
+  var countrySel = document.getElementById('country-filter');
+  function fillCountries() {
+    var n = {};
+    cities.forEach(function (c) {
+      if ((!state.region || c.world_region === state.region) && (!state.fastOnly || c.fast) && c.country) n[c.country] = (n[c.country] || 0) + 1;
+    });
+    if (state.country && !n[state.country]) state.country = '';
+    countrySel.innerHTML = '<option value="">All countries</option>' + Object.keys(n).sort().map(function (k) {
+      return '<option value="' + esc(k) + '">' + esc(k) + ' (' + n[k] + ')</option>';
+    }).join('');
+    countrySel.value = state.country;
+  }
+  countrySel.addEventListener('change', function () {
+    state.country = countrySel.value; state.shown = 25; renderAll(true);
   });
   var fastBox = document.getElementById('fast-only');
   function setFast(on) {
-    state.fastOnly = on; fastBox.checked = on; state.shown = 25;
+    state.fastOnly = on; fastBox.checked = on; state.shown = 25; fillCountries();
     if (state.sortKey === 'rank') state.sortDir = 1;
     renderAll(false);
   }
@@ -137,7 +188,9 @@
       cities.find(function (c) { return c.name.toLowerCase().indexOf(q) === 0; }) ||
       cities.find(function (c) { return label(c).toLowerCase().indexOf(q) >= 0; });
     if (hit) {
-      if (state.region && hit.world_region !== state.region) { state.region = ''; regionSel.value = ''; renderAll(false); }
+      if ((state.region && hit.world_region !== state.region) || (state.country && hit.country !== state.country)) {
+        state.region = ''; regionSel.value = ''; state.country = ''; fillCountries(); renderAll(false);
+      }
       if (state.fastOnly && !hit.fast) setFast(false);   // a slower-growing city: show all cities
       select(hit.city_id, true);
       document.getElementById('map-h').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -221,7 +274,7 @@
       m.addTo(layer); markers[c.city_id] = m;
     });
     if (fit && vis.length) {
-      if (state.region) map.fitBounds(L.latLngBounds(vis.map(function (c) { return [c.lat, c.lon]; })).pad(0.15));
+      if (state.region || state.country) map.fitBounds(L.latLngBounds(vis.map(function (c) { return [c.lat, c.lon]; })).pad(0.15));
       else map.setView([20, 20], 2);
     }
     highlightMarker();
@@ -239,7 +292,9 @@
   document.getElementById('map-legend').innerHTML =
     '<div class="ramp"><span>Colour, compared with the 1990 city:</span>' + BINS.map(function (b) {
       return '<span title="Flood-risk trend (E) ' + b.label + '"><span class="sw" style="background:' + v(b.c) + '"></span> ' + b.plain + '</span>';
-    }).join('') + '<span><span class="sw" style="background:' + v('--none') + ';opacity:.5"></span> Too little to tell</span></div>' +
+    }).join('') + '<span><span class="sw" style="background:' + v('--none') + ';opacity:.5"></span> Too little to tell</span>' +
+      '<span title="At least ' + pct(CAPPED) + ' of the 1990 city was in the flood zone"><span class="sw" style="background:' + v('--sat') +
+      '"></span> Almost all in the flood zone already</span></div>' +
     '<div class="ramp"><span>Circle size, new building on flood-prone land (km²):</span>' + legendSizes.map(function (s) {
       var d = 2 * rScale(s); return '<span><span class="dot" style="width:' + d + 'px;height:' + d + 'px"></span>' + f0(s) + '</span>';
     }).join('') + '</div>' +
@@ -248,10 +303,37 @@
         'a big river flood (1% chance each year) covers it</span>' +
       '<span><span class="sw" style="background:#3338ff"></span> Permanent rivers and lakes</span></div>';
 
+  // ---------------------------------------------------------------- rank-by
+  var METRICS = {
+    new_built_in_flood_km2: { fmt: function (c) { return f0(c.new_built_in_flood_km2) + ' km²'; }, title: 'Most new building on flood-prone land' },
+    share_new_in_flood: { fmt: function (c) { return pct(c.share_new_in_flood); }, title: 'Biggest share of new building in the flood zone' },
+    exposure_ratio: { fmt: function (c) { return fmtE(c.exposure_ratio); }, title: 'Moving into the flood zone fastest' }
+  };
+  function metricKey() { return METRICS[state.sortKey] ? state.sortKey : 'new_built_in_flood_km2'; }
+  // Ranked list for the side panel. Share and trend skip cities with under 1 km² of new flood-zone
+  // building (tiny towns at 100% would fill the list) and, for trend, cities whose E is not reliable.
+  function ranked(list) {
+    var k = metricKey();
+    return list.filter(function (c) {
+      if (c[k] == null) return false;
+      if (k !== 'new_built_in_flood_km2' && (c.new_built_in_flood_km2 || 0) < 1) return false;
+      return k !== 'exposure_ratio' || (c.e_reliable !== false && !c.e_capped);
+    }).sort(function (a, b) { return b[k] - a[k]; });
+  }
+  var rankSel = document.getElementById('rank-by');
+  rankSel.addEventListener('change', function () {
+    var k = rankSel.value;
+    state.sortKey = k === 'new_built_in_flood_km2' ? 'rank' : k;
+    state.sortDir = k === 'new_built_in_flood_km2' ? 1 : -1;
+    state.shown = 25; drawTable(); drawDetail();
+  });
+
   // ---------------------------------------------------------------- detail panel
   function verdict(c) {
     var e = c.exposure_ratio, s = c.selection_ratio, out = [];
     if (e == null) out.push('In 1990 none of this city\'s buildings sat in the mapped flood zone, so E is not defined.');
+    else if (c.e_capped) out.push(pct(c.share_1990_in_flood) + ' of the 1990 city already sat in the flood zone, so E (' + f2(e) +
+      ') cannot rise much above 1. That is not "no change": ' + pct(c.share_new_in_flood) + ' of the new building is on flood-prone land too.');
     else if (c.e_reliable === false) out.push('Only ' + f2(c.built1990_in_flood_km2) + ' km² of the 1990 city sat in the flood zone, too little for E (' + f2(e) +
       ') to mean much. Look at the shares instead: ' + pct(c.share_1990_in_flood) + ' of the 1990 city vs ' + pct(c.share_new_in_flood) + ' of new growth.');
     else if (e > 1.05) out.push('New growth is <b>' + f1(e) + '×</b> as flood-exposed as the 1990 city: it is building <b>into</b> the flood zone.');
@@ -270,13 +352,25 @@
     var el = document.getElementById('detail');
     var c = byId[state.selected];
     if (!c) {
-      var top = visible().slice(0, 5);
+      var M = METRICS[metricKey()], top, head;
+      if (!state.region && !state.country) {
+        // One city per world region, so the list is not just China's river deltas.
+        var seen = {};
+        top = ranked(visible()).filter(function (t) {
+          var r = t.world_region || 'Unknown'; if (seen[r]) return false; seen[r] = true; return true;
+        }).slice(0, 8);
+        head = M.title + ', top city in each region';
+      } else {
+        top = ranked(visible()).slice(0, 6);
+        head = M.title + ' · ' + esc(state.country || state.region);
+      }
       el.innerHTML = '<p class="empty">Tap a circle on the map, or search for your city above.</p>' +
-        '<p><b>Most new building on flood-prone land' + (state.region ? ' · ' + esc(state.region) : '') + '</b></p>' +
+        '<p><b>' + head + '</b></p>' +
         top.map(function (t) {
           return '<div class="row" style="cursor:pointer" data-id="' + esc(t.city_id) + '"><span>' + esc(t.name) +
-            '</span><span>' + f0(t.new_built_in_flood_km2) + ' km²</span></div>';
-        }).join('');
+            (state.country ? '' : ' <span class="sub">· ' + esc(!state.region ? t.world_region : t.country) + '</span>') + '</span><span>' + M.fmt(t) + '</span></div>';
+        }).join('') +
+        '<p class="sub small" style="margin-top:10px">Change "Rank by" in the city ranking below to rank by share or trend.</p>';
       el.querySelectorAll('[data-id]').forEach(function (r) {
         r.addEventListener('click', function () { select(r.getAttribute('data-id'), true); });
       });
@@ -387,7 +481,7 @@
     var g = svg.selectAll('g').data(rows).enter().append('g')
       .attr('transform', function (d, i) { return 'translate(0,' + (m.t + i * rowH) + ')'; })
       .style('cursor', 'pointer')
-      .on('click', function (evt, d) { state.region = state.region === d.region ? '' : d.region; regionSel.value = state.region; state.shown = 25; renderAll(true); });
+      .on('click', function (evt, d) { state.region = state.region === d.region ? '' : d.region; regionSel.value = state.region; state.shown = 25; fillCountries(); renderAll(true); });
     g.append('rect').attr('x', 0).attr('y', 0).attr('width', W).attr('height', rowH).attr('fill', 'transparent');
     g.append('text').attr('class', 'lbl').attr('x', m.l - 10).attr('y', rowH / 2 + 4).attr('text-anchor', 'end').text(function (d) { return d.region; });
     g.append('rect').attr('class', 'rbar').attr('x', m.l).attr('y', rowH / 2 - 7).attr('height', 14).attr('rx', 4)
@@ -444,6 +538,7 @@
     { k: 'share_1990_in_flood', h: '1990 city in flood zone', f: pct },
     { k: 'share_new_in_flood', h: 'New building in flood zone', f: pct },
     { k: 'exposure_ratio', h: 'Flood-risk trend', f: function (x, d) { return x == null ? '<span class="sub">n/a</span>' :
+      d && d.e_capped ? '<span class="chip" title="' + esc(trend(d).text) + ': E cannot rise much above 1" style="background:' + v('--sat') + '">' + f2(x) + '× ●</span>' :
       d && d.e_reliable === false ? '<span class="sub" title="Under ' + MIN_BASE + ' km² in the flood zone in 1990: E not reliable">' + f2(x) + ' †</span>' :
       '<span class="chip" title="' + esc(trend(d || {}).text) + '" style="background:' + colorE(x) + ';color:' + (x > 0.95 && x < 1.25 ? v('--text-primary') : '#fff') + '">' + f2(x) + '×</span>'; } }
   ];
@@ -454,13 +549,19 @@
     .on('click', function (evt, c) {
       if (state.sortKey === c.k) state.sortDir *= -1;
       else { state.sortKey = c.k; state.sortDir = (c.k === 'rank' || c.k === 'name' || c.k === 'country') ? 1 : -1; }
-      drawTable();
+      if (METRICS[state.sortKey]) rankSel.value = state.sortKey;
+      else if (state.sortKey === 'rank') rankSel.value = 'new_built_in_flood_km2';
+      drawTable(); drawDetail();
     });
   function sorted() {
     var k = state.sortKey, dir = state.sortDir;
     return visible().slice().sort(function (a, b) {
       var col = COLS.find(function (c) { return c.k === k; });
       var x = col && col.get ? col.get(a) : a[k], y = col && col.get ? col.get(b) : b[k];
+      if (k === 'exposure_ratio') {   // a tiny 1990 base gives wild ratios: rank those last
+        if (a.e_reliable === false) x = null;
+        if (b.e_reliable === false) y = null;
+      }
       if (x == null) return 1; if (y == null) return -1;
       return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir;
     });
@@ -613,5 +714,6 @@
   function renderAll(fit) {
     drawMap(fit); scatter.draw(); drawDetail(); drawTable(); window.__regionBars();
   }
+  fillCountries();
   renderAll(false);
 })();

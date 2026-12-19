@@ -11,6 +11,7 @@
 
 Global E = 1.445 (95% CI 1.330–1.613), 421 of 590 cities with E > 1, 4160 km² new built-up in the flood zone.
 With at least 1 km² of flood-zone built-up in 1990 (reliable city E): 148 of 195 cities with E > 1.
+32 cities had at least 90% of their 1990 built-up in the flood zone, so their E is capped near 1.
 Robust across variants: yes
 
 95% interval for global E by bootstrap scheme (2000 resamples, 67 countries):
@@ -18,3 +19,5 @@ Robust across variants: yes
 - Cities resampled (main): 1.330–1.613
 - Stratified by world region: 1.327–1.594
 - Whole countries resampled (cluster): 1.141–1.509
+
+People in the flood zone: not in this export. The current outputs/*.csv predate the GHS-POP columns; re-run the main export (gee/floodplain.py --export) to add them.

@@ -14,28 +14,28 @@ Without China: 422 cities, E = 1.287 (95% interval 1.173–1.506, cities resampl
 
 ## Top 20 by new built-up in the flood zone, 1990–2020
 
-| # | City | Country | Pop. 2020 (M) | Growth | New km² in flood zone | Share of new in flood zone | E | S | E reliable |
+| # | City | Country | Pop. 2020 (M) | Growth | New km² in flood zone | Share of new in flood zone | E | S | Note |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | Shanghai | China | 27.2 | 2.7× | 414 | 99% | 1.18 | 1.04 | yes |
-| 2 | Bangkok | Thailand | 17.2 | 2.2× | 311 | 92% | 1.30 | 1.05 | yes |
-| 3 | Suzhou | China | 10.5 | 4.4× | 296 | 99% | 1.11 | 1.03 | yes |
-| 4 | Hangzhou | China | 6.9 | 4.0× | 205 | 84% | 1.80 | 1.10 | yes |
-| 5 | Shantou | China | 11.2 | 2.3× | 120 | 58% | 1.18 | 1.02 | yes |
-| 6 | Changzhou | China | 2.7 | 3.3× | 101 | 100% | 1.04 | 1.01 | yes |
-| 7 | Nantong | China | 2.2 | 3.8× | 91 | 99% | 1.01 | 1.00 | yes |
-| 8 | Ho Chi Minh City | Vietnam | 12.8 | 3.0× | 84 | 37% | 1.43 | 0.83 | yes |
-| 9 | Hanoi | Vietnam | 5.1 | 2.5× | 80 | 82% | 1.60 | 0.96 | yes |
-| 10 | Tianjin | China | 7.3 | 2.0× | 73 | 83% | 1.66 | 1.14 | yes |
-| 11 | Nanjing | China | 7.5 | 2.4× | 65 | 56% | 1.06 | 1.00 | yes |
-| 12 | Zhangjiagang | China | 1.2 | 4.0× | 64 | 95% | 1.12 | 1.02 | yes |
-| 13 | Ningbo | China | 2.9 | 3.9× | 63 | 80% | 1.88 | 1.05 | yes |
-| 14 | Wuhan | China | 7.6 | 2.1× | 62 | 73% | 1.42 | 1.05 | yes |
-| 15 | Wenzhou | China | 4.1 | 2.4× | 52 | 87% | 1.25 | 1.27 | yes |
-| 16 | Taizhou | China | 1.5 | 4.7× | 44 | 79% | 1.57 | 1.10 | yes |
-| 17 | Yancheng | China | 1.1 | 3.9× | 40 | 100% | 1.00 | 1.00 | yes |
-| 18 | Phnom Penh | Cambodia | 2.2 | 4.5× | 37 | 68% | 1.64 | 0.95 | yes |
-| 19 | Changshu | China | 0.9 | 4.2× | 37 | 99% | 1.03 | 1.01 | yes |
-| 20 | Fuyang | China | 0.9 | 5.2× | 35 | 94% | 1.41 | 1.03 | yes |
+| 1 | Shanghai | China | 27.2 | 2.7× | 414 | 99% | 1.18 | 1.04 |  |
+| 2 | Bangkok | Thailand | 17.2 | 2.2× | 311 | 92% | 1.30 | 1.05 |  |
+| 3 | Suzhou | China | 10.5 | 4.4× | 296 | 99% | 1.11 | 1.03 |  |
+| 4 | Hangzhou | China | 6.9 | 4.0× | 205 | 84% | 1.80 | 1.10 |  |
+| 5 | Shantou | China | 11.2 | 2.3× | 120 | 58% | 1.18 | 1.02 |  |
+| 6 | Changzhou | China | 2.7 | 3.3× | 101 | 100% | 1.04 | 1.01 | 95% of 1990 city already in flood zone: E capped near 1 |
+| 7 | Nantong | China | 2.2 | 3.8× | 91 | 99% | 1.01 | 1.00 | 99% of 1990 city already in flood zone: E capped near 1 |
+| 8 | Ho Chi Minh City | Vietnam | 12.8 | 3.0× | 84 | 37% | 1.43 | 0.83 |  |
+| 9 | Hanoi | Vietnam | 5.1 | 2.5× | 80 | 82% | 1.60 | 0.96 |  |
+| 10 | Tianjin | China | 7.3 | 2.0× | 73 | 83% | 1.66 | 1.14 |  |
+| 11 | Nanjing | China | 7.5 | 2.4× | 65 | 56% | 1.06 | 1.00 |  |
+| 12 | Zhangjiagang | China | 1.2 | 4.0× | 64 | 95% | 1.12 | 1.02 |  |
+| 13 | Ningbo | China | 2.9 | 3.9× | 63 | 80% | 1.88 | 1.05 |  |
+| 14 | Wuhan | China | 7.6 | 2.1× | 62 | 73% | 1.42 | 1.05 |  |
+| 15 | Wenzhou | China | 4.1 | 2.4× | 52 | 87% | 1.25 | 1.27 |  |
+| 16 | Taizhou | China | 1.5 | 4.7× | 44 | 79% | 1.57 | 1.10 |  |
+| 17 | Yancheng | China | 1.1 | 3.9× | 40 | 100% | 1.00 | 1.00 | 100% of 1990 city already in flood zone: E capped near 1 |
+| 18 | Phnom Penh | Cambodia | 2.2 | 4.5× | 37 | 68% | 1.64 | 0.95 |  |
+| 19 | Changshu | China | 0.9 | 4.2× | 37 | 99% | 1.03 | 1.01 | 97% of 1990 city already in flood zone: E capped near 1 |
+| 20 | Fuyang | China | 0.9 | 5.2× | 35 | 94% | 1.41 | 1.03 |  |
 
 ## By region (E from summed areas)
 
@@ -60,3 +60,7 @@ Without China: 422 cities, E = 1.287 (95% interval 1.173–1.506, cities resampl
 | 300k–1M | 556 | 1370 | 25% | 1.45 | 0.92 | 330 of 474 |
 | 1–5M | 105 | 1024 | 25% | 1.65 | 0.97 | 74 of 97 |
 | 5M+ | 19 | 1767 | 58% | 1.32 | 1.04 | 17 of 19 |
+
+## People in the flood zone
+
+People in the flood zone: not in this export. The current outputs/*.csv predate the GHS-POP columns; re-run the main export (gee/floodplain.py --export) to add them.

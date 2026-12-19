@@ -133,6 +133,21 @@ class Bootstrap(unittest.TestCase):
             build.bootstrap_e([city()], scheme="nope")
 
 
+class Capped(unittest.TestCase):
+    def test_capped_when_almost_all_of_1990_city_in_flood_zone(self):
+        self.assertTrue(build.e_capped(city(share_1990_in_flood=0.95)))
+        self.assertTrue(build.e_capped(city(share_1990_in_flood=build.CAPPED_SHARE)))
+        self.assertFalse(build.e_capped(city(share_1990_in_flood=0.5)))
+        self.assertFalse(build.e_capped(city(share_1990_in_flood=None)))
+
+    def test_counted_and_noted(self):
+        cs = [city("a", share_1990_in_flood=0.97), city("b", share_1990_in_flood=0.2)]
+        self.assertEqual(build.global_metrics(cs)["cities_capped"], 1)
+        self.assertIn("capped", build.city_note(cs[0]))
+        self.assertEqual(build.city_note(cs[1]), "")
+        self.assertIn("not reliable", build.city_note(city(built1990_in_flood_km2=0.2)))
+
+
 class BySize(unittest.TestCase):
     def test_bands(self):
         rows = build.by_size([city("a", pop2020=5e5), city("b", pop2020=2e6), city("c", pop2020=3e6)])
@@ -195,7 +210,9 @@ class ResultsTables(unittest.TestCase):
         self.assertLess(people.index("Alpha"), people.index("Beta"))
         self.assertIn("0.3 M of 2.0 M people", people)
         no_people = build.results_tables([city("Gamma", rank=1)], [], [], n_top=1)
-        self.assertNotIn("People in the flood zone", no_people)
+        # no people columns: the section says the numbers are pending, instead of showing a table
+        self.assertIn(build.PEOPLE_PENDING, no_people)
+        self.assertNotIn("Top 1 by added people", no_people)
 
 
 if __name__ == "__main__":

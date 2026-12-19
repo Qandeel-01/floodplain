@@ -9,13 +9,14 @@ anyone can rerun.
 
 Full plan and methodology (PDF): **[docs/Floodplain_Plan_and_Methodology.pdf](docs/Floodplain_Plan_and_Methodology.pdf)**
 
-Status: **17 December 2026. Weeks 1–4 done, week 5 mostly done:** test cities, global run (680 cities,
+Status: **19 December 2026. Weeks 1–4 done, week 5 mostly done:** test cities, global run (680 cities,
 all sanity checks pass), 12 of 13 robustness runs incl. WRI Aqueduct (E above 1 in all), dashboard
 with 1975–2025 time-lapse, Earth Engine App, report draft, top-20 / region / city-size tables
 (`outputs/results_tables.md`). Visual audit pre-screened by Claude (27 pass, 0 fail, 3 unsure;
 `outputs/visual_audit_prescreen_claude.csv`), awaiting the analyst's own marks. Still to do: wider
-city-outline run (`cluster`, queued; Earth Engine quota is in restricted mode), confirm the audit,
-3 city maps, publish.
+city-outline run (`cluster`, queued; Earth Engine quota is in restricted mode), re-run the main
+export so it includes **people in the flood zone** (the code is ready, but no export has these
+columns yet), confirm the audit, 3 city maps, publish.
 
 **Who it is for:** city planners, journalists and residents. Anyone can open the dashboard, find
 their city, and see whether it is building into its river flood zone.
@@ -132,6 +133,12 @@ Selection ratio  S = s_new / s_land
 - **E > 1**: the city is moving into the flood zone faster than its old footprint sat in it.
 - **S > 1**: new building is drawn to flood-prone land more than random placement within the city would give.
 - Cities with s_old = 0 get no E and are reported separately.
+- **E has a ceiling.** Since s_new ≤ 1, E can never exceed 1 / s_old. A delta city with 95% of its
+  1990 footprint in the flood zone can reach at most E ≈ 1.05, even if every new building goes onto
+  flood-prone land. Cities with s_old ≥ 90% are flagged **capped** (`e_capped`) and labelled
+  "almost all in the flood zone already", not "no change". Global E is unaffected (summed areas).
+- **Small base.** Cities with under 1 km² of 1990 built-up in the flood zone keep their E but are
+  flagged as not reliable (`e_reliable`); the ratio swings wildly on a tiny base.
 
 **Worked example (made-up numbers)**
 
@@ -195,11 +202,30 @@ low-lying river land. Report the pass share. Below 80% triggers a review of the 
 | Global exposure ratio E | **1.45** (95% bootstrap interval 1.33–1.61; 1.14–1.51 resampling whole countries) |
 | Global selection ratio S | 0.99 |
 | Cities with E > 1 | 421 of 590 with a defined E (90 had no 1990 flood-zone built-up) |
+| …with a reliable E (≥ 1 km² base) | 148 of 195 (76%) |
+| …with a reliable E and room to move (not capped) | 130 of 163 (80%) |
+| Capped cities (≥ 90% of the 1990 city in the flood zone) | 32, holding 15% of the exposed new built-up |
+| Without China (422 cities) | E = 1.29 (95% interval 1.17–1.51) |
 | Sanity checks (6c) | all pass (`outputs/sanity_report.md`) |
 
 **Reading.** New growth is about 1.4× as flood-exposed as the 1990 cities were (E), but it lands in
 the flood zone about as often as the cities' land would give at random (S ≈ 1). Cities are not
 seeking out flood land; they are spreading across floodplains they already sit on.
+
+**How sure is the global E?** The plain bootstrap treats the 680 cities as independent. They are
+not: cities in one country share rivers, data quirks and planning rules, and China holds 74% of the
+exposed new built-up. So the interval is also computed by resampling within world regions and by
+resampling whole countries (67 clusters), and the main run is repeated without China:
+
+| Check | Global E | 95% interval |
+|---|---|---|
+| Cities resampled (plan) | 1.45 | 1.33–1.61 |
+| Stratified by world region | 1.45 | 1.33–1.59 |
+| Whole countries resampled | 1.45 | 1.14–1.51 |
+| Without China | 1.29 | 1.17–1.51 |
+
+The direction holds every way, but the country-level interval is the honest one to quote next to
+the headline: about +14% to +51%, not +33% to +61%.
 
 **Robustness (plan 6a).** E stays above 1, with its whole interval above 1, in every check:
 
@@ -257,10 +283,13 @@ delta floods. City-outline check: see `cluster` below.
 | Australia | 1 | 1 | 0.46 |
 | Caribbean | 2 | 0 | 1.60 |
 
-**Caveats specific to these results.** East Asia, mostly China, is about three quarters of the
-total, partly because those cities most often doubled their footprint. Several delta cities
-(Changzhou, Nantong, Yancheng) are 95–100% inside the mapped flood zone, so E ≈ 1 there by
-construction; the map ignores dykes and levees. GHSL's 2025 built-up is a projection, so the
+**Caveats specific to these results.** China alone is 74% of the exposed new built-up, partly
+because its cities most often doubled their footprint; without it E falls from 1.45 to 1.29 but
+stays above 1. 32 delta cities (Changzhou, Nantong, Yancheng, Changshu, Cần Thơ and others in
+China, Vietnam, Bangladesh, Nigeria, Pakistan, Iraq and Angola) had 90% or more of their 1990 city
+in the mapped flood zone, so their E is capped near 1 by construction. They are flagged, not read
+as "no change"; leaving them out, 80% of cities with a reliable E still moved further in. The map
+ignores dykes and levees. GHSL's 2025 built-up is a projection, so the
 2020–2025 check is indicative only.
 
 ## Week 1 test run (Dec 2026)
@@ -357,10 +386,14 @@ which needs a registered Google Cloud project. The global export should take min
 | Hazard map is from today, not 1990 | Rivers and channels may have moved | Accepted: the question is about today's risk |
 | SMOD outlines differ slightly from GHS-UCDB | City count may differ from 700 | Check against UCDB polygons (section 6) |
 | Earth Engine export runs out of memory | Delays week 2 | Raise `tileScale`, or split the world into regions |
+| One country dominates (China: 74% of exposed new built-up) | Global E and its interval lean on Chinese delta cities | Report E without China; country filter and per-region rankings on the dashboard |
+| Cities in one country are not independent | The plain bootstrap interval is too narrow | Also report the interval from resampling whole countries (1.14–1.51) |
+| E has a ceiling of 1 / s_old | Delta cities almost fully in the flood zone show E ≈ 1, which reads as "no change" | Flag cities with s_old ≥ 90% as capped and label them separately |
 
 ## 10. Success criteria
 
 - [ ] Global E is reported with a 95% interval, and its direction holds in every robustness check
+- [ ] The interval allows for cities in one country being alike (country resampling), and E is shown without China
 - [ ] Every city in the table has all metrics, or a stated reason why one is missing
 - [ ] At least 80% of the 30 audited cities pass the visual check
 - [ ] Someone else can rerun the script from the published code and get the same table
@@ -368,9 +401,11 @@ which needs a registered Google Cloud project. The global export should take min
 
 ## 11. Possible extensions
 
-- **People, not just buildings.** Added Dec 2026: the city table counts people in the flood zone at the
-  start and end year (GHS-POP), and `outputs/results_tables.md` has a people section. This is the
-  exposure measure used in disaster risk reduction (Sendai Framework, Priority 1: understanding risk).
+- **People, not just buildings.** Code ready Dec 2026, numbers pending: the scripts count people in
+  the flood zone at the start and end year (GHS-POP), and `build.py` writes a people section and a
+  dashboard tile when those columns exist. **None of the current exports has them yet**; re-run the
+  main export (`python gee/floodplain.py --export`) to fill them. Until then the reports say so. This
+  is the exposure measure used in disaster risk reduction (Sendai Framework, Priority 1: understanding risk).
 - **Coastal flooding.** Add Aqueduct coastal flood maps to cover delta cities properly.
 - **Policy link.** Compare cities with and without published flood-zone building rules.
 
@@ -526,12 +561,13 @@ CSV under 1 MB, which the dashboard loads as a static file, so it can be hosted 
 |---|---|
 | Headline + tiles | The planned headline sentence filled in, cities analysed, km² built in the flood zone, global E with its 95% interval, global S, share of cities with E > 1 |
 | Fast-growing switch | On: the plan's ≥2× cities (headline numbers). Off: every 300k+ city, slower growers dashed, with a note why they are not in the headline |
-| World map | Every city as a circle: size = new km² in the flood zone, colour = E (blue growing away, red growing into it). Satellite toggle. Region filter and city search |
+| How sure are we? | The global E in plain words with its interval, the interval from resampling whole countries, E without China, the other checks, and the capped-city count |
+| World map | Every city as a circle: size = new km² in the flood zone, colour = E (blue growing away, red growing into it, purple almost all in the flood zone already). GloFAS 100-year flood zone and JRC surface water as map layers; satellite toggle. Region and country filters, city search. Side panel: the top city in each region, or the top cities in the chosen region or country |
 | City panel | Plain-language verdict for the city, share-in-flood-zone bars (1990 city vs new growth vs all land), population, growth, E, S, link to satellite view |
 | Scatter (s_old vs s_new) | The plan's main results chart. Above the diagonal = E > 1. Hover and click |
 | Regions | km² in the flood zone and regional E. Click a bar to filter everything |
 | Robustness | Global E and its interval for every variant against the E = 1 line |
-| Ranking table | Sortable, filterable, CSV download |
+| Ranking table | Rank by km² in the flood zone, share of new building in it, or flood-risk trend (unreliable and capped cities last). Sortable, filterable, CSV download |
 | **Time-lapse 1975 → 2025** | Play button and year slider. Global chart of km² built inside the flood zone (680 cities, 1,054 km² in 1975 → 5,928 km² in 2020; 20% → 29% of all built-up), and a city viewer with one image per 5-year epoch for the top 24 cities plus Dhaka and Lagos (red = built inside the flood zone, orange = outside). 2025 is GHSL's projection |
 | City trend | Every city panel has a 1975–2025 sparkline of its flood-zone built-up, and a "Watch the time-lapse" button when frames exist |
 | Data and checks | Sources, sanity check results, lower-bound caveat on top of the page |

@@ -183,6 +183,13 @@ MIN_GROWTH = 2.0   # plan: built-up at least doubled
 # the ratio to mean much (Indore: E 10 from a share that rounds to 0%). Such cities keep their E
 # in the table but are flagged, and get a separate count. Global E is unaffected (summed areas).
 MIN_BASE_KM2 = 1.0
+# E = s_new / s_old can never exceed 1 / s_old. When nearly all of the 1990 city already sat in
+# the flood zone (delta cities such as Changzhou or Can Tho), E is pinned near 1 by construction
+# and "no change" would be the wrong reading: the city has almost nowhere else to build. Such
+# cities are flagged "capped" and labelled separately. Global E is unaffected (summed areas).
+CAPPED_SHARE = 0.9
+PEOPLE_PENDING = ("People in the flood zone: not in this export. The current outputs/*.csv predate "
+                  "the GHS-POP columns; re-run the main export (gee/floodplain.py --export) to add them.")
 
 
 def read_cities(path):
@@ -231,6 +238,7 @@ def global_metrics(cities):
         "cities_with_e": sum(1 for c in cities if c["exposure_ratio"] is not None),
         "cities_reliable": sum(1 for c in cities if c["exposure_ratio"] is not None and e_reliable(c)),
         "cities_reliable_gt_1": sum(1 for c in cities if (c["exposure_ratio"] or 0) > 1 and e_reliable(c)),
+        "cities_capped": sum(1 for c in cities if e_capped(c)),
         **people_metrics(cities),
     }
 
@@ -247,6 +255,10 @@ def people_metrics(cities):
             "pop_exposure_ratio": (pef / pe) / (psf / ps) if ps and pe and psf else None,
             # Of the people the cities added, the share who live in the flood zone.
             "share_new_pop_in_flood": (pef - psf) / (pe - ps) if pe != ps else None}
+
+
+def e_capped(c):
+    return (c.get("share_1990_in_flood") or 0) >= CAPPED_SHARE
 
 
 def e_reliable(c):
@@ -337,6 +349,14 @@ def by_size(cities):
     return out
 
 
+def city_note(c):
+    if e_capped(c):
+        return f"{100 * c['share_1990_in_flood']:.0f}% of 1990 city already in flood zone: E capped near 1"
+    if c.get("exposure_ratio") is not None and not e_reliable(c):
+        return f"under {MIN_BASE_KM2:g} km² in flood zone in 1990: E not reliable"
+    return ""
+
+
 def fmt_ci(ci):
     return "–" if ci["low"] is None else f"{ci['low']:.3f}–{ci['high']:.3f}"
 
@@ -359,13 +379,13 @@ def results_tables(main_cities, regions, sizes, n_top=20, summary=None, robustne
         L.append("")
     L += [
          f"## Top {n_top} by new built-up in the flood zone, 1990–2020", "",
-         "| # | City | Country | Pop. 2020 (M) | Growth | New km² in flood zone | Share of new in flood zone | E | S | E reliable |",
+         "| # | City | Country | Pop. 2020 (M) | Growth | New km² in flood zone | Share of new in flood zone | E | S | Note |",
          "|---|---|---|---|---|---|---|---|---|---|"]
     for c in main_cities[:n_top]:
         L.append(f"| {c['rank']} | {c.get('name') or c['city_id']} | {c.get('country') or ''} | "
                  f"{f((c.get('pop2020') or 0) / 1e6, 1)} | {f(c.get('growth_ratio'), 1)}× | "
                  f"{f(c.get('new_built_in_flood_km2'), 0)} | {f(100 * (c.get('share_new_in_flood') or 0), 0)}% | "
-                 f"{f(c.get('exposure_ratio'))} | {f(c.get('selection_ratio'))} | {'yes' if e_reliable(c) else 'no'} |")
+                 f"{f(c.get('exposure_ratio'))} | {f(c.get('selection_ratio'))} | {city_note(c)} |")
     L += ["", "## By region (E from summed areas)", "",
           "| Region | Cities | New km² in flood zone | E | Cities with E > 1 |", "|---|---|---|---|---|"]
     L += [f"| {r['region']} | {r['n_cities']} | {f(r['new_built_in_flood_km2'], 0)} | {f(r['exposure_ratio'])} | "
@@ -377,7 +397,9 @@ def results_tables(main_cities, regions, sizes, n_top=20, summary=None, robustne
           f"{f(100 * (r['share_new_in_flood'] or 0), 0)}% | {f(r['exposure_ratio'])} | {f(r['selection_ratio'])} | "
           f"{r['cities_exposure_gt_1']} of {r['cities_with_e']} |" for r in sizes]
     g = people_metrics(main_cities)
-    if g["pop_end_in_flood"] is not None:
+    if g["pop_end_in_flood"] is None:
+        L += ["", "## People in the flood zone", "", PEOPLE_PENDING]
+    else:
         M = lambda v: f"{v / 1e6:.1f} M"
         L += ["", "## People in the flood zone (GHS-POP, same cities)", "",
               f"In 1990, {M(g['pop_start_in_flood'])} of {M(g['pop_start'])} people "
@@ -584,6 +606,7 @@ def main():
     for i, c in enumerate(every, 1):
         c["rank_all"] = i
         c["e_reliable"] = e_reliable(c)
+        c["e_capped"] = e_capped(c)
         c["fast"] = grows(c, MIN_GROWTH)
         c["rank"] = None
     for i, c in enumerate(main_cities, 1):
@@ -635,6 +658,7 @@ def main():
     data = {
         "meta": {"sample": args.sample, "generated": date.today().isoformat(),
                  "bootstrap_n": BOOTSTRAP_N, "min_growth": MIN_GROWTH, "min_base_km2": MIN_BASE_KM2,
+                 "capped_share": CAPPED_SHARE,
                  "settings": read_summary(OUT_DIR / "floodplain_summary_main.csv")},
         "summary": summary,
         "summary_all": global_metrics(every),
@@ -660,6 +684,8 @@ def main():
                f"{summary['new_built_in_flood_km2']:.0f} km² new built-up in the flood zone.",
                f"With at least {MIN_BASE_KM2:g} km² of flood-zone built-up in 1990 (reliable city E): "
                f"{summary['cities_reliable_gt_1']} of {summary['cities_reliable']} cities with E > 1.",
+               f"{summary['cities_capped']} cities had at least {100 * CAPPED_SHARE:.0f}% of their 1990 "
+               f"built-up in the flood zone, so their E is capped near 1.",
                f"Robust across variants: {'yes' if summary['robust'] else 'NO'}", "",
                f"95% interval for global E by bootstrap scheme ({BOOTSTRAP_N} resamples, "
                f"{summary['n_countries']} countries):", ""]
@@ -668,6 +694,8 @@ def main():
         report.append(f"People in the flood zone: {summary['pop_start_in_flood'] / 1e6:.1f} M → "
                       f"{summary['pop_end_in_flood'] / 1e6:.1f} M; people exposure ratio "
                       f"{summary['pop_exposure_ratio']:.3f}.")
+    else:
+        report += ["", PEOPLE_PENDING]
     if not args.sample:
         (OUT_DIR / "results_tables.md").write_text(
             results_tables(main_cities, data["regions"], data["sizes"], summary=summary,

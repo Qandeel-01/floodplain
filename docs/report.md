@@ -21,7 +21,9 @@ satellite data in Google Earth Engine, and the code reruns end to end.
   cities between 1990 and 2020, a third (33%) of all their new built-up area.
 - **New growth was 1.45 times as flood-exposed as the 1990 cities were** (global exposure ratio
   E = 1.45, 95% bootstrap interval 1.33–1.61). 22.9% of the 1990 built-up area sat in the flood
-  zone; 33.2% of the new growth did.
+  zone; 33.2% of the new growth did. Cities in one country are not independent, so we also
+  resampled whole countries: the interval widens to 1.14–1.51 but stays above 1. Without China,
+  which holds 74% of the exposed new building, E is 1.29 (1.17–1.51).
 - **The finding holds under every robustness check.** E stays above 1, with its whole interval
   above 1, for 10-, 100- and 500-year floods, a 0.5 m depth cut-off, an older version of the flood
   map, a second flood model (WRI Aqueduct, river and coastal), the 2000–2020 and 2020–2025 windows, and looser growth filters (E 1.28 to 1.79).
@@ -30,7 +32,9 @@ satellite data in Google Earth Engine, and the code reruns end to end.
   exposure rises because the land around these cities that is left to build on is flood-prone.
 - **421 of 590 cities (71%) built into the flood zone faster than their old footprint.** Among the
   195 cities that had a meaningful flood-zone footprint in 1990 (at least 1 km²), which hold 93% of
-  the exposed new building, the share is 76% (148 cities).
+  the exposed new building, the share is 76% (148 cities). 32 of those are delta cities that already
+  had 90% or more of their 1990 footprint in the flood zone, so their E cannot rise much above 1;
+  among the other 163, the share is 80% (130 cities).
 - **The trend did not stop after 2015.** Across the 680 cities, built-up area inside the flood zone
   grew from 1,054 km² in 1975 to 5,928 km² in 2020, and its share of all built-up area from 20% to
   29%.
@@ -117,10 +121,12 @@ from 2,000 bootstrap resamples of the city table.
 | Share of the 1990 city in the flood zone (s_old) | 22.9% |
 | Share of new growth in the flood zone (s_new) | 33.2% |
 | Share of city land in the flood zone (s_land) | 33.5% |
-| **Global exposure ratio E** | **1.45** (95% interval 1.33–1.61) |
+| **Global exposure ratio E** | **1.45** (95% interval 1.33–1.61; 1.14–1.51 resampling whole countries) |
 | Global selection ratio S | 0.99 |
 | Cities with E > 1 | 421 of 590 with a defined E (71%) |
 | … with at least 1 km² in the flood zone in 1990 | 148 of 195 (76%) |
+| … of those, not capped (under 90% of the 1990 city in the flood zone) | 130 of 163 (80%) |
+| Capped cities (90%+ of the 1990 city in the flood zone) | 32, holding 15% of the exposed new building |
 
 > **421 of 590 fast-growing cities built into the 100-year flood zone faster than their old
 > footprint, adding 4,160 km² of exposed buildings since 1990.**
@@ -216,6 +222,21 @@ Each check reruns the analysis with one setting changed.
 | Window 2020–2025 (same cities; projected) | 667 | 1.28 | 1.19–1.43 |
 | Growth filter ≥ 1.5× | 1,217 | 1.68 | 1.54–1.83 |
 | All 300k+ cities | 1,813 | 1.73 | 1.54–1.95 |
+| Main run without China | 422 | 1.29 | 1.17–1.51 |
+
+**How wide is the interval really?** The intervals above resample cities as if each were
+independent. Cities in one country share rivers, data quirks and planning rules, and China holds
+74% of the exposed new building, so the main interval was also computed two more ways:
+
+| Resampling | 95% interval for E = 1.45 |
+|---|---|
+| Cities (as above) | 1.33–1.61 |
+| Cities within each world region | 1.33–1.59 |
+| Whole countries (67) | 1.14–1.51 |
+
+Keeping the regional mix fixed barely changes the interval. Resampling whole countries widens it
+to 1.14–1.51, mostly because China can be drawn several times or not at all. That is the cautious
+interval to quote: new growth is between about 14% and 51% more flood-exposed than the 1990 cities.
 
 **The finding is robust**: global E is above 1 in every check, and so is every interval. A
 second, independent flood model (WRI Aqueduct, ~1 km) gives a lower E of 1.28, still clearly above 1;
@@ -240,12 +261,14 @@ plan's threshold is 80% passing.*
 | Issue | Effect | Handling |
 |---|---|---|
 | River floods only, larger rivers | Exposure under-counted, especially in coastal deltas | Results stated as a lower bound; coastal flood maps are an extension |
-| No flood defences in the map | Protected land counted as exposed; some delta cities (Changzhou, Nantong, Yancheng) are 95–100% in the flood zone, so E ≈ 1 by construction | Stated; the 0.5 m check moves E up, not down |
+| No flood defences in the map | Protected land counted as exposed | Stated; the 0.5 m check moves E up, not down |
+| E has a ceiling of 1 / s_old | 32 delta cities (Changzhou, Nantong, Yancheng, Cần Thơ…) had 90%+ of the 1990 city in the flood zone, so E ≈ 1 by construction even when nearly all new building is flood-prone | Flagged as capped and labelled "almost all in the flood zone already", not "no change"; city counts given with and without them |
+| Cities in one country are not independent | Plain bootstrap interval too narrow | Interval also from resampling whole countries: 1.14–1.51 |
 | Built-up is modelled from satellites | Errors in single cells, especially 1990 | Sums over whole cities; visual audit |
 | Today's flood map applied to 1990 | Rivers may have moved | Accepted: the question is about today's risk |
 | Small 1990 flood-zone base | City E unstable below ~1 km² | Flagged; separate count; global E unaffected |
 | Growth filter drops dense megacities | Dhaka, Lagos, Delhi, Cairo, Jakarta not in the headline | Shown on the dashboard; all-300k check E = 1.73 |
-| Concentration in China | 74% of exposed new building | Reported; E without China = 1.29 |
+| Concentration in China | 74% of exposed new building | Reported; E without China = 1.29 (1.17–1.51); dashboard has country filter and per-region rankings |
 
 ## 7. What this means
 
